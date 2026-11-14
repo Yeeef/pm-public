@@ -2469,7 +2469,7 @@ def test_push_pushes_beads_and_new_records_commits(pushed):
 # nothing. pm where reports it in its work line instead, and the hooks fail open; pm record link reads no item.
 STORE_COMMANDS = [
     ["show"], ["show", "--project", "demo"], ["show", "--sprint", "repo-demo.1"], ["show", "repo-demo.1"],
-    ["export"], ["check"], ["commit", "-m", "x"], ["day", "summarize"],
+    ["export"], ["check"], ["commit", "-m", "x"], ["day", "summarize"], ["search", "lexer"],
     ["task", "add", "--sprint", "repo-demo.1", "--title", "T"], ["task", "add", "--task", "repo-demo.1.2",
                                                                     "--title", "T"],
     ["task", "close", "repo-demo.1.2", "--reason", "x"], ["task", "claim", "repo-demo.1.2"],

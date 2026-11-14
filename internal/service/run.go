@@ -169,6 +169,7 @@ type server struct {
 	access                accessKeys // the Access team's signing keys, fetched on first use
 	movedMu               gosync.Mutex
 	moved                 chan struct{} // closed when the next snapshot is stored: the waits look again (wait.go)
+	searcher              searcher      // pm search's index (search.go)
 }
 
 func (s *server) logf(format string, a ...any) {
@@ -229,11 +230,12 @@ func (s *server) poke() {
 // against the snapshot, spooled before the POST is answered, and stored by the writer, which retries a failed write
 // with backoff and then pushes the reply into the raising session's inbox. The merge watch, at start and every
 // MergePoll, hands reviews' merges to main to the writer, then has it sweep the open needs for anything their running
-// session has not received. Each snapshot stored wakes the waits on the wait socket (wait.go). Every look reads the
-// pin again: once it pins another version, Run returns that error. Run returns only once every goroutine it started
-// has ended, so a stopped service never touches the work store (the caller closes the store's host next): it tells
-// them to stop, waits for the requests under way, then for each loop to finish what it was doing (a sync or gc under
-// way runs to its end or its timeout, as the host's statement does).
+// session has not received. Each snapshot stored wakes the waits on the wait socket (wait.go), which also
+// answers pm search (search.go). Every look reads the pin again: once it pins another version, Run returns that
+// error. Run returns only once every goroutine it started and every request it took has ended, so a stopped service
+// never touches the work store (the caller closes the store's host next): it tells them to stop, waits for the
+// requests under way (the site's, and the wait socket's searches; a wait ends at the stop), then for each loop to
+// finish what it was doing (a sync or gc under way runs to its end or its timeout, as the host's statement does).
 func Run(d Deps) error {
 	if d.Open == nil || d.Mark == nil || d.Sync == nil || d.GC == nil || d.Site == nil || d.Summarize == nil || d.Out == nil || d.Log == nil ||
 		d.Main == "" || d.Records == "" || d.Spool == "" || d.Pin == "" || d.WorkDir == "" || d.Listen == "" {
@@ -295,7 +297,8 @@ func Run(d Deps) error {
 	err = srv.Serve(ln)
 	s.stop()
 	_ = srv.Shutdown(context.Background()) // the requests under way end; the refresher already shut it down on a pin move
-	_ = waits.Close()                      //nolint:errcheck // the waits end on the stop; their callers call again
+	// the waits end on the stop and their callers call again; a search under way ends, so none reaches the store later
+	_ = waits.Shutdown(context.Background()) //nolint:errcheck // Shutdown's only error is its context's, which never ends
 	s.wg.Wait()
 	if !errors.Is(err, http.ErrServerClosed) {
 		return err

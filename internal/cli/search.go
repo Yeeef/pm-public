@@ -1,14 +1,18 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"strconv"
 
 	"github.com/Yeeef/pm/internal/search"
+	"github.com/Yeeef/pm/internal/service"
 	"github.com/Yeeef/pm/internal/store"
 )
 
-// cmdSearch is pm search: the records as pm show reads them, the items and the design pages' dates, which
-// internal/search ranks and prints.
+// cmdSearch is pm search: the pm service's answer from the index it holds over the records, the items and the design
+// pages' dates (service.Search), which internal/search ranks and prints. A service that does not answer gets the
+// refusal every command's connection to it gives, the service down or running another pm.
 func cmdSearch(e *env, p *Parsed) (string, error) {
 	n := 10 // -n's default
 	if v := p.Get("limit"); v != "" {
@@ -21,13 +25,11 @@ func cmdSearch(e *env, p *Parsed) (string, error) {
 	if err := search.Check(q); err != nil {
 		return "", err
 	}
-	r, err := e.load(true)
-	if err != nil {
-		return "", err
+	out, err := service.Search(context.Background(), store.MainOf(e.records), q)
+	if errors.Is(err, service.ErrSearchUnreached) {
+		if _, werr := e.work(); werr != nil {
+			return "", werr
+		}
 	}
-	dates, err := store.DesignDates(r.records, r.recs)
-	if err != nil {
-		return "", err
-	}
-	return search.Run(q, r.recs, r.items, dates)
+	return out, err
 }

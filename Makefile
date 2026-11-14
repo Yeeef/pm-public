@@ -86,7 +86,7 @@ lint-go:
 	  golangci-lint run --disable $(RATCHET) ./... || rc=1; \
 	  golangci-lint run --enable-only $(RATCHET) --new-from-merge-base origin/main ./... || rc=1; exit $$rc
 lint-deadcode:
-	@out=$$(go run $(DEADCODE) -tags gms_pure_go ./cmd/pm ./tests/render-pages && \
+	@out=$$(go run $(DEADCODE) -tags gms_pure_go ./cmd/pm ./tests/render-pages ./tests/search_eval/searchrun && \
 	  go run $(DEADCODE) -tags gms_pure_go -test ./...) || exit 1; \
 	  if [ -n "$$out" ]; then printf '%s\n' "$$out"; echo 'make lint-deadcode: nothing reaches the functions above; remove them' >&2; exit 1; fi
 lint-py:

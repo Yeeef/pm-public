@@ -239,6 +239,20 @@ func TestCheckRefusesAQueryWithNoWordAndAnNBelowOne(t *testing.T) {
 // need under it, a design page, a doc and a postmortem.
 func demoStore(t *testing.T) ([]*records.Record, []item.Item, map[string]store.Dates) {
 	t.Helper()
+	texts, items, dates := demoTexts()
+	var recs []*records.Record
+	for rel, text := range texts {
+		rec, err := records.Parse(rel+".md", rel, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		recs = append(recs, rec)
+	}
+	return recs, items, dates
+}
+
+// demoTexts is demoStore's records as texts by rel, its items and its design pages' dates.
+func demoTexts() (map[string]string, []item.Item, map[string]store.Dates) {
 	day := func(d int) time.Time { return time.Date(2026, 10, d, 12, 0, 0, 0, time.UTC) }
 	items := []item.Item{
 		{ID: "p", Type: item.Project, Title: "Demo", Status: item.Open, CreatedAt: day(1)},
@@ -265,15 +279,7 @@ func demoStore(t *testing.T) ([]*records.Record, []item.Item, map[string]store.D
 		"postmortems/2026-10-04-outage": "---\ntype: postmortem\ntitle: Lexer outage\ndate: 2026-10-04\nsprint: s1\n---\n\n" +
 			"## Summary\n\nThe lexer broke.\n",
 	}
-	var recs []*records.Record
-	for rel, text := range texts {
-		rec, err := records.Parse(rel+".md", rel, text)
-		if err != nil {
-			t.Fatal(err)
-		}
-		recs = append(recs, rec)
-	}
-	return recs, items, map[string]store.Dates{"design/lexer": {Created: "2026-10-01", Updated: "2026-10-06"}}
+	return texts, items, map[string]store.Dates{"design/lexer": {Created: "2026-10-01", Updated: "2026-10-06"}}
 }
 
 // The units of the pm-search design page's table: ## sections but Progress and Decisions, each decision block,
@@ -406,5 +412,41 @@ func TestALevelOneHeadingStartsASectionAndASetextUnderlineIsNoBody(t *testing.T)
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Exclude drops the documents it names, a record by its path and an item by its id, before -n takes its hits, and
+// changes no other hit's score; Lines prints the hit lines alone, and nothing when no document holds a term.
+func TestExcludeDropsDocumentsBeforeTheLimitAndLinesPrintsTheHitsAlone(t *testing.T) {
+	recs, items, dates := demoStore(t)
+	all, err := Run(Query{Terms: []string{"lexer"}, N: 10}, recs, items, dates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := strings.Split(all, "\n")
+	rows = rows[1 : len(rows)-1]
+	q := Query{Terms: []string{"lexer"}, N: 3, Exclude: []string{"sprints/demo-1", "design/lexer", "s1.1", "design"}, Lines: true}
+	got, err := Run(q, recs, items, dates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, r := range rows {
+		if f := strings.Fields(r); f[3] != "demo-1" && f[3] != "lexer" && f[3] != "s1.1" {
+			want = append(want, r)
+		}
+	}
+	gotRows := strings.Split(got, "\n")
+	if len(gotRows) != 3 || len(want) < 3 {
+		t.Fatalf("got\n%s\nfrom\n%s", got, all)
+	}
+	for i, g := range gotRows { // the columns may narrow; the hits and their order stay
+		if strings.Join(strings.Fields(g), " ") != strings.Join(strings.Fields(want[i]), " ") {
+			t.Errorf("line %d: got %q, want %q", i, g, want[i])
+		}
+	}
+	none, err := Run(Query{Terms: []string{"zebra"}, N: 3, Lines: true}, recs, items, dates)
+	if err != nil || none != "" {
+		t.Errorf("no hit with Lines: %q %v", none, err)
 	}
 }

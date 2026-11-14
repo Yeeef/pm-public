@@ -19,7 +19,8 @@ import (
 // The service's waits: a Claude Code session's pm hook ask holds one call on the service's wait socket, which answers
 // once the snapshot shows the question's need with a site reply waiting or closed. Each snapshot the refresher stores
 // wakes every waiter, so they share its one look at the store (every ServeCheck, at once after the writer stored a
-// reply): a wait costs no read of the store, and the hook dials once per answer instead of once a second.
+// reply): a wait costs no read of the store, and the hook dials once per answer instead of once a second. The wait
+// socket answers pm search too (search.go).
 
 // WaitSockName is the wait socket's file in <main checkout>/.pm/run, beside the work store's socket and no longer
 // than its name, so a clone whose work socket fits the kernel's limit fits this one.
@@ -38,7 +39,7 @@ func (s *server) setSnap(snap *snapshot) {
 }
 
 // serveWaits listens on the wait socket, mode 0600, removing one a crash left (the clone's one service holds the work
-// store, so no other serves it), and serves waits until Run closes the server it returns.
+// store, so no other serves it), and serves waits and searches until Run shuts down the server it returns.
 func (s *server) serveWaits() (*http.Server, error) {
 	sock := WaitSock(s.d.Main)
 	if err := os.Remove(sock); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -54,7 +55,10 @@ func (s *server) serveWaits() (*http.Server, error) {
 	if err := os.Chmod(sock, 0o600); err != nil {
 		return nil, errors.Join(fmt.Errorf("the wait socket: %w", err), ln.Close())
 	}
-	srv := &http.Server{Handler: http.HandlerFunc(s.waitNeed), ReadHeaderTimeout: 30 * time.Second}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/need", s.waitNeed)
+	mux.HandleFunc("/search", s.search)
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 30 * time.Second}
 	s.spawn(func() { _ = srv.Serve(ln) }) //nolint:errcheck // ErrServerClosed, once Run closes srv
 	return srv, nil
 }

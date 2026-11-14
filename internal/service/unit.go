@@ -9,9 +9,9 @@
 // the Cloudflare Access token); deliver.go, spool.go and codexqueue.go the replies' delivery (a Claude Code session's
 // socket, a Codex session's codex queue); question.go a question need's answer (none pushed to a Claude Code
 // session, whose pm hook ask takes it; queued to a Codex session unless it answered in its chat first); wait.go the
-// wait socket, on which that hook waits for its question's site reply; gc.go the store's garbage collection;
-// lifecycle.go install, restart and the probe of a unit that runs the pm at config.BinPath(). internal/cli/serve.go
-// wires it to the clone.
+// wait socket, on which that hook waits for its question's site reply; search.go pm search's answers on that
+// socket, from the index the service holds in memory; gc.go the store's garbage collection; lifecycle.go install,
+// restart and the probe of a unit that runs the pm at config.BinPath(). internal/cli/serve.go wires it to the clone.
 package service
 
 import (

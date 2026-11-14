@@ -24,6 +24,7 @@ type Unit struct {
 	tokens  []string
 	doc     string // the document it is part of: its record's rel, or the item's id
 	lead    int    // how many of tokens are its record's title, which its document counts once; 0 for an item
+	section string // what Address adds after the record: "" or a space and the heading, shell-quoted; "" for an item
 }
 
 // Kinds is the kinds of unit, as --kind takes them.
@@ -35,28 +36,92 @@ var skipped = map[string]bool{"Progress": true, "Decisions": true, "Design pages
 
 var datedName = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}`)
 
-// Units is every unit of the records and the items. dates holds the design pages' dates by rel (store.DesignDates).
-func Units(recs []*records.Record, items []item.Item, dates map[string]store.Dates) []Unit {
+// analysis is what a record's or an item's own text gives: its units, with every field but the ones the rest of the
+// corpus gives (place), and the term counts BM25 scores its document and each unit by. It changes only with that
+// text, so the index keeps it until then.
+type analysis struct {
+	units  []Unit
+	unitTF []map[string]int
+	tf     map[string]int // the document's: the record's title once, then each unit's own tokens
+	n      int            // the document's length in tokens
+}
+
+// counted is a's term counts, from its units' tokens.
+func (a *analysis) counted() *analysis {
+	for i := range a.units {
+		u := &a.units[i]
+		u.tokens = Tokens(u.Text)
+		if i == 0 {
+			a.tf = counts(u.tokens[:u.lead])
+			a.n = u.lead
+		}
+		for _, t := range u.tokens[u.lead:] {
+			a.tf[t]++
+		}
+		a.n += len(u.tokens) - u.lead
+		a.unitTF = append(a.unitTF, counts(u.tokens))
+	}
+	return a
+}
+
+// place is the documents of the records and the items, each record's then each task's and need's,
+// from their analyses (recA and itemA give each one's) with the fields the rest of the corpus gives filled in: a
+// record's target in each Address (its name, or its path when its name is not unique or it is a doc or a postmortem),
+// its project, and the date and the state its item or the design pages' dates give it; an item's date, state, address
+// and project. A record of no unit kind (a day page) has no document.
+func place(recs []*records.Record, recA func(*records.Record) *analysis, items []item.Item,
+	itemA func(*item.Item) *analysis, dates map[string]store.Dates) []document {
 	x := records.NewItems(items)
-	named := map[string]int{} // how many sprint, project and design records have each name
+	named := map[string]int{}       // how many sprint, project and design records have each name
+	projects := map[string]string{} // a project item's id → its record's name
 	for _, rec := range recs {
 		if t := rec.Type(); t == "sprint" || t == "project" || t == "design" {
 			named[rec.Name()]++
 		}
+		if rec.Type() == "project" && rec.Bead() != "" {
+			projects[rec.Bead()] = rec.Name()
+		}
 	}
-	var out []Unit
+	var out []document
+	add := func(a *analysis, item bool, fill func(*Unit)) {
+		if len(a.units) == 0 {
+			return
+		}
+		d := document{units: make([]*Unit, len(a.units)), unitTF: a.unitTF, tf: a.tf, n: a.n, item: item}
+		for i := range a.units {
+			u := a.units[i]
+			fill(&u)
+			d.units[i] = &u
+		}
+		out = append(out, d)
+	}
 	for _, rec := range recs {
 		target := rec.Name() // pm show --record takes a sprint's, project's or design page's name when only one has it
 		if t := rec.Type(); t == "doc" || t == "postmortem" || named[target] > 1 {
 			target = rec.Rel
 		}
-		out = append(out, recordUnits(rec, target, recs, x, dates)...)
-	}
-	projects := map[string]string{} // a project item's id → its record's name
-	for _, rec := range recs {
-		if rec.Type() == "project" && rec.Bead() != "" {
-			projects[rec.Bead()] = rec.Name()
+		date, state := "-", "-"
+		switch rec.Type() {
+		case "sprint", "project":
+			if it := x.Get(rec.Bead()); it != nil {
+				date, state = itemDate(it), site.State(it, x)
+			}
+		case "design":
+			if d := dates[rec.Rel]; d.Updated != "" {
+				date = d.Updated
+			}
 		}
+		project := ""
+		if p := records.ProjectOf(rec, recs, x); p != nil {
+			project = p.Name()
+		}
+		address := records.ShellQuote(target)
+		add(recA(rec), false, func(u *Unit) {
+			if u.Date == "" {
+				u.Date = date
+			}
+			u.State, u.Address, u.Project = state, address+u.section, project
+		})
 	}
 	for _, it := range x.All() {
 		if it.Type != item.Task && it.Type != item.Need {
@@ -68,60 +133,53 @@ func Units(recs []*records.Record, items []item.Item, dates map[string]store.Dat
 				project = p
 			}
 		}
-		texts := []string{it.Title, it.Description, it.CloseReason}
-		out = append(out, Unit{Kind: string(it.Type), Date: itemDate(it), State: site.State(it, x), Address: it.ID,
-			Project: project, Text: strings.Join(texts, "\n"), snips: texts, doc: it.ID})
-	}
-	for i := range out {
-		out[i].tokens = Tokens(out[i].Text)
+		add(itemA(it), true, func(u *Unit) {
+			u.Date, u.State, u.Address, u.Project = itemDate(it), site.State(it, x), it.ID, project
+		})
 	}
 	return out
 }
 
-// recordUnits is a record's units, none for a record of no unit kind (a day page); target is how pm show --record
-// names the record.
-func recordUnits(rec *records.Record, target string, recs []*records.Record, x *records.Items,
-	dates map[string]store.Dates) []Unit {
+// analyzeItem is a task's or a need's one unit: its title, description and close reason.
+func analyzeItem(it *item.Item) *analysis {
+	texts := []string{it.Title, it.Description, it.CloseReason}
+	return (&analysis{units: []Unit{{Kind: string(it.Type), Text: strings.Join(texts, "\n"), snips: texts,
+		doc: it.ID}}}).counted()
+}
+
+// analyzeRecord is a record's units, none for a record of no unit kind (a day page). A unit's Date is "" where the
+// record's item or the design pages' dates give it (place).
+func analyzeRecord(rec *records.Record) *analysis {
 	kind := rec.Type()
-	date, state := "-", "-"
+	date := ""
 	switch kind {
-	case "sprint", "project":
-		if it := x.Get(rec.Bead()); it != nil {
-			date, state = itemDate(it), site.State(it, x)
-		}
-	case "design":
-		if d := dates[rec.Rel]; d.Updated != "" {
-			date = d.Updated
-		}
+	case "sprint", "project", "design":
 	case "doc", "postmortem":
 		from := rec.Meta["date"].Str // a doc's header date; a postmortem's file name starts with its date
 		if kind == "postmortem" {
 			from = rec.Name()
 		}
+		date = "-"
 		if d := datedName.FindString(from); d != "" {
 			date = d
 		}
 	default:
-		return nil
+		return &analysis{}
 	}
-	project := ""
-	if p := records.ProjectOf(rec, recs, x); p != nil {
-		project = p.Name()
-	}
-	var out []Unit
+	a := &analysis{}
 	lead := len(Tokens(rec.Title()))
 	parts, headings := sections(rec.Body, kind)
 	add := func(kind, date, heading, body string, indexed ...string) { // indexed: the title, then these, then body
 		if body = clean(body); body == "" {
 			return
 		}
-		address := records.ShellQuote(target)
+		section := ""
 		if heading != "" && headings[heading] == 1 { // pm show --section refuses a heading the record has twice
-			address += " " + records.ShellQuote(heading)
+			section = " " + records.ShellQuote(heading)
 		}
 		text := strings.Join(append(append([]string{rec.Title()}, indexed...), body), "\n")
-		out = append(out, Unit{Kind: kind, Date: date, State: state, Address: address, Project: project, Text: text,
-			snips: []string{body}, doc: rec.Rel, lead: lead})
+		a.units = append(a.units, Unit{Kind: kind, Date: date, Text: text, snips: []string{body}, doc: rec.Rel,
+			lead: lead, section: section})
 	}
 	for _, s := range parts {
 		switch {
@@ -137,7 +195,7 @@ func recordUnits(rec *records.Record, target string, recs []*records.Record, x *
 			}
 		}
 	}
-	return out
+	return a.counted()
 }
 
 // itemDate is an item's close date when it is closed, else its creation date.

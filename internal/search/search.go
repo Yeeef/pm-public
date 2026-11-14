@@ -3,8 +3,9 @@
 // decision block, a task or a need (the pm-search design page; retrieval model 2 of the search-index page). It is
 // pure: it takes the parsed records, the items and the design pages' dates, and returns the lines, with no I/O.
 //
-// units.go splits the records and the items into units; tokens.go holds the tokenizer, the S-stemmer and the
-// snippet.
+// units.go splits the records and the items into units: each one's analysis, from its own text, and their placement,
+// what the rest of the corpus gives them; index.go holds the Index, which keeps the analyses between searches for the
+// pm service (stage 3 of the search-index page); tokens.go holds the tokenizer, the S-stemmer and the snippet.
 package search
 
 import (
@@ -26,12 +27,17 @@ const (
 )
 
 // Query is what pm search is asked: the terms, the kinds and the project to keep ("" and nil keep all), and how many
-// hits to print.
+// hits to print. Exclude and Lines serve a command that shows related hits beside its own output: Exclude drops the
+// documents it names, each a record's path under records/ without .md (sprints/x-1) or an item's id, compared
+// exactly and before the N hits are taken; Lines prints the hit lines alone, with no header, no reading hint, and
+// nothing when no document holds a term. pm search sets neither.
 type Query struct {
 	Terms   []string
 	Kinds   []string
 	Project string
 	N       int
+	Exclude []string
+	Lines   bool
 }
 
 // Hit is a record or an item that holds a query term: its best unit for the query, which its line shows, its
@@ -57,52 +63,41 @@ func Check(q Query) error {
 	return nil
 }
 
-// Run is pm search's output for q over the records, the items and the design pages' dates; it refuses a query Check
-// refuses and an unknown project, naming the projects.
+// Run is pm search's output for q over the records, the items and the design pages' dates, every one analyzed anew;
+// it refuses a query Check refuses and an unknown project, naming the projects. An Index gives the same output.
 func Run(q Query, recs []*records.Record, items []item.Item, dates map[string]store.Dates) (string, error) {
-	if err := Check(q); err != nil {
-		return "", err
-	}
-	if q.Project != "" {
-		var names []string
-		for _, rec := range recs {
-			if rec.Type() == "project" {
-				if q.Project == rec.Bead() {
-					q.Project = rec.Name()
-				}
-				names = append(names, rec.Name())
-			}
-		}
-		sort.Strings(names)
-		if !slices.Contains(names, q.Project) {
-			return "", fmt.Errorf("no project %q; projects: %s", q.Project, strings.Join(names, ", "))
-		}
-	}
-	return Format(q, Rank(Units(recs, items, dates), q)), nil
+	return (&Index{}).Run(q, recs, items, dates)
 }
 
-// stats is BM25's corpus statistics over a set of token lists: their count, mean length and each query token's
+// resolve is q with its project given by name, or the error Run gives for a query Check refuses or an unknown project.
+func resolve(q Query, recs []*records.Record) (Query, error) {
+	if err := Check(q); err != nil {
+		return q, err
+	}
+	if q.Project == "" {
+		return q, nil
+	}
+	var names []string
+	for _, rec := range recs {
+		if rec.Type() == "project" {
+			if q.Project == rec.Bead() {
+				q.Project = rec.Name()
+			}
+			names = append(names, rec.Name())
+		}
+	}
+	sort.Strings(names)
+	if !slices.Contains(names, q.Project) {
+		return q, fmt.Errorf("no project %q; projects: %s", q.Project, strings.Join(names, ", "))
+	}
+	return q, nil
+}
+
+// stats is BM25's corpus statistics: the count of documents (or units), their mean length and each query token's
 // document frequency.
 type stats struct {
 	n, avgdl float64
 	df       map[string]int
-}
-
-func newStats(lists [][]string, tokens []string) stats {
-	st := stats{n: float64(len(lists)), df: map[string]int{}}
-	total := 0
-	for _, l := range lists {
-		total += len(l)
-		seen := map[string]bool{}
-		for _, t := range l {
-			if !seen[t] && slices.Contains(tokens, t) {
-				seen[t] = true
-				st.df[t]++
-			}
-		}
-	}
-	st.avgdl = float64(total) / max(st.n, 1)
-	return st
 }
 
 // score is the BM25 score of a token list of length dl with term counts tf for tokens, any of them (a sum over the
@@ -129,86 +124,44 @@ func counts(tokens []string) map[string]int {
 	return tf
 }
 
-// document is a record's units, or an item's one unit, with the tokens BM25 scores them by: the record's title once,
-// then each unit's own tokens.
+// document is a record's units, or an item's one unit, with the term counts BM25 scores them by: the document's own
+// (the record's title once, then each unit's own tokens) and its length, and each unit's.
 type document struct {
 	units  []*Unit
-	tokens []string
+	unitTF []map[string]int
+	tf     map[string]int
+	n      int
 	item   bool
 }
 
-func documents(units []Unit) []document {
-	var out []document
-	at := map[string]int{}
-	for i := range units {
-		u := &units[i]
-		j, ok := at[u.doc]
-		if !ok {
-			j = len(out)
-			at[u.doc] = j
-			out = append(out, document{tokens: slices.Clone(u.tokens[:u.lead]), item: u.Kind == "task" || u.Kind == "need"})
-		}
-		out[j].units = append(out[j].units, u)
-		out[j].tokens = append(out[j].tokens, u.tokens[u.lead:]...)
-	}
-	return out
-}
-
-// Rank is the records and items that hold any token of q's terms, and every term that holds a space, a '/' or a '.'
+// rank is the records and items (docs) that hold any token of q's terms, and every term that holds a space, a '/' or a '.'
 // as written, kept by q's project, best first (retrieval model 2 of the search-index design page). A record or item is
 // one BM25 document, scored with the statistics of all of them, so a filter changes no score; its hit shows its best
 // unit: the one of q's kinds with the highest BM25 score over all the units' statistics, the first on a tie. The
 // document frequencies count records and items together; the mean length is the records' for a record and the items'
 // for an item. With kinds, a document is kept only when a unit of those kinds holds a token. Equal scores go by the
 // shown unit's date, newest first, then by address.
-func Rank(units []Unit, q Query) []Hit {
-	var tokens, literals []string
-	for _, term := range q.Terms {
-		for _, t := range Tokens(term) {
-			if !slices.Contains(tokens, t) {
-				tokens = append(tokens, t)
-			}
-		}
-		if literal(term) {
-			literals = append(literals, flat(term))
-		}
-	}
-	docs := documents(units)
-	lists := make([][]string, len(docs))
-	for i, d := range docs {
-		lists[i] = d.tokens
-	}
-	docStats := newStats(lists, tokens)
-	// A record is long and an item short, so each is normalized by the mean length of its own set: against one mean,
-	// the items would outrank the records that hold the same words.
-	length, count := map[bool]float64{}, map[bool]float64{}
-	for _, d := range docs {
-		length[d.item] += float64(len(d.tokens))
-		count[d.item]++
-	}
-	lists = make([][]string, len(units))
-	for i := range units {
-		lists[i] = units[i].tokens
-	}
-	unitStats := newStats(lists, tokens)
+func rank(docs []document, q Query) []Hit {
+	tokens, literals := queryTokens(q)
+	docStats, unitStats, mean := statistics(docs, tokens)
 	var hits []Hit
 	for _, d := range docs {
-		if q.Project != "" && d.units[0].Project != q.Project {
+		if q.Project != "" && d.units[0].Project != q.Project || slices.Contains(q.Exclude, d.units[0].doc) {
 			continue
 		}
 		st := docStats
-		st.avgdl = length[d.item] / count[d.item]
-		score, all := st.score(counts(d.tokens), len(d.tokens), tokens)
+		st.avgdl = mean[d.item]
+		score, all := st.score(d.tf, d.n, tokens)
 		if score == 0 || !holdsLiterals(d, literals) {
 			continue
 		}
 		var best *Unit
 		top := 0.0
-		for _, u := range d.units {
+		for i, u := range d.units {
 			if q.Kinds != nil && !slices.Contains(q.Kinds, u.Kind) {
 				continue
 			}
-			s, _ := unitStats.score(counts(u.tokens), len(u.tokens), tokens)
+			s, _ := unitStats.score(d.unitTF[i], len(u.tokens), tokens)
 			if best == nil && q.Kinds == nil || s > top {
 				best, top = u, s
 			}
@@ -228,6 +181,57 @@ func Rank(units []Unit, q Query) []Hit {
 		return x.Address < y.Address
 	})
 	return hits
+}
+
+// queryTokens is q's distinct tokens, and its terms that hold a space, a '/' or a '.', which a document must hold as
+// written.
+func queryTokens(q Query) (tokens, literals []string) {
+	for _, term := range q.Terms {
+		for _, t := range Tokens(term) {
+			if !slices.Contains(tokens, t) {
+				tokens = append(tokens, t)
+			}
+		}
+		if literal(term) {
+			literals = append(literals, flat(term))
+		}
+	}
+	return tokens, literals
+}
+
+// statistics is BM25's statistics for tokens over the documents and over all their units, and the mean length of
+// the records' documents and of the items' (by item).
+func statistics(docs []document, tokens []string) (docStats, unitStats stats, mean map[bool]float64) {
+	docStats = stats{n: float64(len(docs)), df: map[string]int{}}
+	unitStats = stats{df: map[string]int{}}
+	// A record is long and an item short, so each is normalized by the mean length of its own set: against one mean,
+	// the items would outrank the records that hold the same words.
+	length, count := map[bool]float64{}, map[bool]float64{}
+	unitTokens := 0
+	for _, d := range docs {
+		length[d.item] += float64(d.n)
+		count[d.item]++
+		for _, t := range tokens {
+			if d.tf[t] > 0 {
+				docStats.df[t]++
+			}
+		}
+		for i, u := range d.units {
+			unitStats.n++
+			unitTokens += len(u.tokens)
+			for _, t := range tokens {
+				if d.unitTF[i][t] > 0 {
+					unitStats.df[t]++
+				}
+			}
+		}
+	}
+	unitStats.avgdl = float64(unitTokens) / max(unitStats.n, 1)
+	mean = map[bool]float64{}
+	for k := range count {
+		mean[k] = length[k] / count[k]
+	}
+	return docStats, unitStats, mean
 }
 
 // holdsLiterals is whether a document's text holds every literal as written.
@@ -252,6 +256,9 @@ func holdsLiterals(d document, literals []string) bool {
 // lines of kind, date, state, address and snippet in aligned columns, and how to read one; or the one no-match line.
 func Format(q Query, hits []Hit) string {
 	terms := strings.Join(q.Terms, ", ")
+	if len(hits) == 0 && q.Lines {
+		return ""
+	}
 	if len(hits) == 0 {
 		return "no record or item holds any of: " + terms + "; try other words"
 	}
@@ -285,7 +292,7 @@ func Format(q Query, hits []Hit) string {
 			w[c] = max(w[c], len([]rune(rows[i][c])))
 		}
 	}
-	lines := []string{head}
+	var lines []string
 	for _, r := range rows {
 		line := ""
 		for c := range w {
@@ -293,6 +300,9 @@ func Format(q Query, hits []Hit) string {
 		}
 		lines = append(lines, strings.TrimRight(line+r[4], " "))
 	}
-	return strings.Join(append(lines, "read one: pm show --record <record> --section <section>; an item: pm show <id>"),
-		"\n")
+	if q.Lines {
+		return strings.Join(lines, "\n")
+	}
+	return strings.Join(append(append([]string{head}, lines...),
+		"read one: pm show --record <record> --section <section>; an item: pm show <id>"), "\n")
 }
