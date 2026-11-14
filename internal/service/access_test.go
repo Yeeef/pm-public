@@ -511,6 +511,22 @@ func TestBindsAddLoopbackBesideASpecificAddress(t *testing.T) {
 			t.Errorf("listen %s: port %d free while 0.0.0.0 holds it", listen, port)
 		}
 	}
+	loop, err := net.Listen("tcp", "127.0.0.1:0") // 127.0.0.1 held: the wildcard at its port is not free either
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := loop.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	loopAddr, ok := loop.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("%v is not a TCP address", loop.Addr())
+	}
+	if PortFree("0.0.0.0", loopAddr.Port) {
+		t.Errorf("listen 0.0.0.0: port %d free while 127.0.0.1 holds it", loopAddr.Port)
+	}
 }
 
 // Binds compares addresses, not spellings: 127.0.0.1 written another way binds once, so its port is free.

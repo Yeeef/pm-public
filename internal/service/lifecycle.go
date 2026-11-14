@@ -171,14 +171,24 @@ func Binds(listen string) []string {
 	return []string{listen, config.Loopback}
 }
 
-// listen binds each of Binds(addr) at port, the first one's port when port is 0; on a failure none stays bound.
+// listen binds each of Binds(addr) at port, the first one's port when port is 0; on a failure none stays bound. It
+// refuses an address where a server already answers: Go's listeners set SO_REUSEADDR, and on macOS that lets
+// 127.0.0.1:N bind beside another socket's 0.0.0.0:N (or 0.0.0.0:N beside 127.0.0.1:N), which Linux refuses; the
+// specific one then takes the other's connections. Clearing SO_REUSEADDR would instead refuse a port in TIME_WAIT.
 func listen(addr string, port int) ([]net.Listener, error) {
 	var lns []net.Listener
 	for _, a := range Binds(addr) {
 		if first, ok := firstAddr(lns); ok {
 			port = first.Port
 		}
-		l, err := net.Listen("tcp", net.JoinHostPort(a, strconv.Itoa(port)))
+		hostPort := net.JoinHostPort(a, strconv.Itoa(port))
+		if port != 0 {
+			if c, err := net.DialTimeout("tcp", hostPort, ProbeTimeout); err == nil { // a wildcard dials this machine
+				return nil, errors.Join(fmt.Errorf("listen tcp %s: a server already answers there", hostPort), c.Close(),
+					closeAll(lns))
+			}
+		}
+		l, err := net.Listen("tcp", hostPort)
 		if err != nil {
 			return nil, errors.Join(err, closeAll(lns))
 		}
@@ -205,7 +215,8 @@ func closeAll(lns []net.Listener) error {
 }
 
 // PortFree is whether a server could bind port on Binds(addr) now, and let it go, as the service does: with SO_REUSEADDR (Go sets it
-// on a listener), so a port whose last connections linger in TIME_WAIT, as after this clone's service stopped, is free.
+// on a listener), so a port whose last connections linger in TIME_WAIT, as after this clone's service stopped, is free,
+// and one where a server answers is not, on macOS too (listen).
 func PortFree(addr string, port int) bool {
 	lns, err := listen(addr, port)
 	if err != nil {
