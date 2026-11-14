@@ -3,8 +3,19 @@
 <title>The parser</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap">
 <link rel="stylesheet" href="../style.css">
+<script>try{if(localStorage.getItem("pm-width")==="wide")document.documentElement.dataset.width="wide"}catch(e){}</script>
 </head><body><div class="wrap"><!--pm-status-->
-<nav class="topbar"><a href="../index.html">Home</a> / <a href="../projects/demo.html">Demo &amp; &#34;friends&#34;</a><a class="docs" href="../docs/index.html">Docs</a></nav>
+<nav class="topbar"><a href="../index.html">Home</a> / <a href="../projects/demo.html">Demo &amp; &#34;friends&#34;</a><a class="docs" href="../docs/index.html">Docs</a><button type="button" class="width" hidden>Wide</button></nav>
+<script>(() => {
+const root = document.documentElement, b = document.querySelector(".topbar .width");
+const label = () => { b.textContent = root.dataset.width === "wide" ? "Narrow" : "Wide"; };
+b.addEventListener("click", () => {
+  if (root.dataset.width === "wide") delete root.dataset.width; else root.dataset.width = "wide";
+  try { localStorage.setItem("pm-width", root.dataset.width || "narrow"); } catch (e) {}
+  label();
+});
+label(); b.hidden = false;
+})();</script>
 <div class="eyebrow">design</div>
 <h1>The parser</h1>
 <p class="meta"><span>created 2026-10-05</span><span>updated 2026-10-05</span></p><p class="note draft">The code this page covers changed after its last edit: 2 commits on the main branch, the latest on 2026-10-08.</p><nav class="toc"><p class="cap">CONTENTS</p><ol><li><a href="#problem">Problem</a></li><li><a href="#goals-and-non-goals">Goals and non-goals</a></li><li><a href="#constraints-and-key-facts">Constraints and key facts</a><ul><li><a href="#tables">Tables</a></li><li><a href="#the-parse-fast-path--links">The `parse()` *fast* path &amp; [links](empty.md)</a></li><li><a href="#notes">Notes</a></li><li><a href="#notes-1">Notes</a></li></ul></li><li><a href="#design">Design</a><ul><li><a href="#1-steps">1. Steps</a></li></ul></li><li><a href="#setext-heading">Setext heading</a></li><li><a href="#alternatives-considered">Alternatives considered</a></li><li><a href="#prior-art">Prior art</a></li><li><a href="#open-questions">Open questions</a></li></ol></nav><h2 id="problem">Problem</h2>

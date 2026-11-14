@@ -786,13 +786,29 @@ var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
 <title>{{.Title}}</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap">
 <link rel="stylesheet" href="{{.CSS}}">
+<script>try{if(localStorage.getItem("pm-width")==="wide")document.documentElement.dataset.width="wide"}catch(e){}</script>
 </head><body><div class="wrap">{{.Status}}
-<nav class="topbar"><a href="{{.Home}}">Home</a>{{.Crumbs}}<a class="docs" href="{{.Docs}}">Docs</a></nav>
+<nav class="topbar"><a href="{{.Home}}">Home</a>{{.Crumbs}}<a class="docs" href="{{.Docs}}">Docs</a><button type="button" class="width" hidden>Wide</button></nav>
+<script>` + widthScript + `</script>
 <div class="eyebrow">{{.Kind}}</div>
 <h1>{{.Title}}</h1>
 {{.Body}}
 </div>{{.Mermaid}}{{.Math}}</body></html>
 `))
+
+// widthScript runs the top bar's Wide/Narrow button: the head script applies the viewer's saved choice before the page
+// draws; this one shows the button, names the other mode on it, and saves each switch in the browser's storage. Without
+// script, or without storage, the page stays narrow and the button hidden or unsaved.
+const widthScript = `(() => {
+const root = document.documentElement, b = document.querySelector(".topbar .width");
+const label = () => { b.textContent = root.dataset.width === "wide" ? "Narrow" : "Wide"; };
+b.addEventListener("click", () => {
+  if (root.dataset.width === "wide") delete root.dataset.width; else root.dataset.width = "wide";
+  try { localStorage.setItem("pm-width", root.dataset.width || "narrow"); } catch (e) {}
+  label();
+});
+label(); b.hidden = false;
+})();`
 
 // MermaidVersion is the exact Mermaid release the pages load: a pinned URL is immutable, so a browser that loaded it
 // once keeps it, and a second CDN serves it when the first fails.

@@ -26,6 +26,8 @@ body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 var(--body)}
 .topbar{font:500 .75rem var(--mono);letter-spacing:.04em;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px}
 .topbar a{color:var(--accent);text-decoration:none}
 .topbar .docs{margin-left:auto}
+.topbar .width{font:inherit;letter-spacing:inherit;color:var(--accent);background:none;border:0;padding:0;cursor:pointer}
+:root[data-width="wide"] .wrap{max-width:max(1280px,90vw)}
 .eyebrow{font:500 .72rem var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
 h1{font:600 2.1rem/1.15 var(--display);margin:.2rem 0 .6rem;text-wrap:balance}
 h2{font:600 1.35rem/1.25 var(--display);margin:2.6rem 0 .8rem;text-wrap:balance;scroll-margin-top:16px}

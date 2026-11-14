@@ -3,8 +3,19 @@
 <title>2026-10-04</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap">
 <link rel="stylesheet" href="../style.css">
+<script>try{if(localStorage.getItem("pm-width")==="wide")document.documentElement.dataset.width="wide"}catch(e){}</script>
 </head><body><div class="wrap"><!--pm-status-->
-<nav class="topbar"><a href="../index.html">Home</a><a class="docs" href="../docs/index.html">Docs</a></nav>
+<nav class="topbar"><a href="../index.html">Home</a><a class="docs" href="../docs/index.html">Docs</a><button type="button" class="width" hidden>Wide</button></nav>
+<script>(() => {
+const root = document.documentElement, b = document.querySelector(".topbar .width");
+const label = () => { b.textContent = root.dataset.width === "wide" ? "Narrow" : "Wide"; };
+b.addEventListener("click", () => {
+  if (root.dataset.width === "wide") delete root.dataset.width; else root.dataset.width = "wide";
+  try { localStorage.setItem("pm-width", root.dataset.width || "narrow"); } catch (e) {}
+  label();
+});
+label(); b.hidden = false;
+})();</script>
 <div class="eyebrow">day</div>
 <h1>2026-10-04</h1>
 <h2 id="today">Today</h2>
