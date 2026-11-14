@@ -115,6 +115,11 @@ func closeFromB(t *testing.T, sb string) {
 	if err != nil || len(p.Pages) != 1 {
 		t.Fatalf("B's close plans %v, %v", p, err)
 	}
+	unlock, err := store.Lock(sb) // as pm sprint close holds it across its records commit and the drop
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
 	if err := store.Apply(sb, []store.Write{{Path: filepath.Join(sb, "design/p.md"), Text: *p.Pages["design/p.md"]}},
 		"close\n\n"+p.Trailer("pm-1"), "", ""); err != nil {
 		t.Fatal(err)

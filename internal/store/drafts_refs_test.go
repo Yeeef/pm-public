@@ -94,11 +94,13 @@ func TestAnotherClonesDraftIsListedPublishedByACloseHereAndItsRefDeletedByItsClo
 	if text := p.Pages["design/p.md"]; text == nil || !strings.Contains(*text, "C in clone A\n") || len(p.Others) != 1 {
 		t.Fatalf("B's close publishes %v, notes %v; want A's page and a note naming A's draft", p.Pages, p.Others)
 	}
-	if err := Apply(sb, []Write{{Path: filepath.Join(sb, "design/p.md"), Text: *p.Pages["design/p.md"]}},
-		"close\n\n"+p.Trailer("pm-1"), "", ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.Drop(sb); err != nil {
+	if err := locked(t, sb, func() error {
+		if err := Apply(sb, []Write{{Path: filepath.Join(sb, "design/p.md"), Text: *p.Pages["design/p.md"]}},
+			"close\n\n"+p.Trailer("pm-1"), "", ""); err != nil {
+			return err
+		}
+		return p.Drop(sb)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if again, err := PlanPublish(sb, "pm-1", nil); err != nil || len(again.Pages) != 0 {

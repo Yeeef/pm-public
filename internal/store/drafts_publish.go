@@ -17,7 +17,8 @@ import (
 // sprint, from every drafts/<name> branch of the clone, onto the records tip, and commits them in one records commit;
 // then it drops them from the draft commits in one ref transaction. A workspace's draft commit keeps its tree and
 // loses the pages' tags, so the workspace's files stay as they are until its own next follow drops the pages; a branch
-// with no worktree loses them from its tree, and is deleted with its recorded base once nothing is left.
+// with no worktree loses them from its tree, and is deleted with its recorded base once nothing is left. pm design
+// publish runs the same publish for one page before the close (PlanPublishPage).
 
 // publishedTag starts a line of the close's records commit for each page it publishes: "Published: <path> <sprint>".
 const publishedTag = "Published: "
@@ -214,7 +215,9 @@ type Publish struct {
 	Skipped []string
 	// Others is a note for each other clone's draft the close publishes pages from
 	Others []string
-	drops  []drop
+	// Early is whether this is pm design publish's publish of one page, which its texts name, not the close's
+	Early bool
+	drops []drop
 }
 
 // drop is a draft to take pages out of: the sprint's, published or discarded, and on a branch with no worktree also
@@ -231,6 +234,38 @@ type drop struct {
 // changes nothing. An overlap, with what the records branch changed since a draft's base or with another draft of the
 // sprint, is refused, naming for each page the commits or the draft, and the fix.
 func PlanPublish(store, sprint string, discard []string) (*Publish, error) {
+	return planPublish(store, scope{sprint: sprint, discard: discard, again: "pm sprint close " + sprint})
+}
+
+// PlanPublishPage is PlanPublish of one page (store path, design/x.md), as pm design publish runs it before the
+// sprint's close: the drafts' other pages are neither published, nor dropped, nor held by their conflict marks. Each
+// refusal names again, the command that runs the publish again, as the way back once its fix is made.
+func PlanPublishPage(store, sprint, page, again string) (*Publish, error) {
+	return planPublish(store, scope{sprint: sprint, only: page, again: again})
+}
+
+// scope is what a publish takes: the sprint's pages less discard (the close's), or only one page (pm design publish);
+// again is the command its refusals name to run it again.
+type scope struct {
+	sprint, only, again string
+	discard             []string
+}
+
+// outside is whether page is left out of a publish of one other page.
+func (sc scope) outside(page string) bool { return sc.only != "" && page != sc.only }
+
+// orDrop ends a refusal over the page slug in conflict: the close's other way out, dropping it with --discard, or
+// the command that runs a publish of one page again.
+func (sc scope) orDrop(slug string) string {
+	if sc.only != "" {
+		return ", then " + sc.again + " again"
+	}
+	return fmt.Sprintf(", or drop it with --discard %s --reason \"…\"", slug)
+}
+
+// planPublish is PlanPublish of the pages sc takes.
+func planPublish(store string, sc scope) (*Publish, error) {
+	sprint := sc.sprint
 	tip, err := Git(store, "rev-parse", "refs/heads/"+Branch)
 	if err != nil {
 		return nil, err
@@ -243,7 +278,7 @@ func PlanPublish(store, sprint string, discard []string) (*Publish, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Publish{Tip: tip}
+	p := &Publish{Tip: tip, Early: sc.only != ""}
 	m := &merging{store: store, sprint: sprint, acc: tip, changedBy: map[string][]string{}}
 	for _, w := range branches {
 		d, err := readDraft(store, w)
@@ -255,16 +290,16 @@ func PlanPublish(store, sprint string, discard []string) (*Publish, error) {
 			p.Skipped = append(p.Skipped, unreadable(w, err))
 			continue
 		}
-		x, take, err := sprintPages(store, w, d, sprint, discard)
+		x, take, err := sprintPages(store, w, d, sc)
 		if err != nil {
 			return nil, err
 		}
-		if len(x.pages) > 0 || (w.Dir == "" && !d.draft) {
+		if len(x.pages) > 0 || (sc.only == "" && w.Dir == "" && !d.draft) {
 			p.drops = append(p.drops, x)
 		}
-		m.overlaps = append(m.overlaps, conflicting(w, d, sprint, discard)...)
+		m.overlaps = append(m.overlaps, conflicting(w, d, sc)...)
 		if err := m.merge(w.Branch(), d, take, func(path string, others []string) (string, error) {
-			return overlap(store, w, d, tip, path, sprint, others)
+			return overlap(store, w, d, tip, path, sc, others)
 		}); err != nil {
 			return nil, err
 		}
@@ -279,20 +314,20 @@ func PlanPublish(store, sprint string, discard []string) (*Publish, error) {
 				f.Label(), f.Err))
 			continue
 		}
-		take, err := f.takes(store, sprint, discard)
+		take, err := f.takes(store, sc)
 		if err != nil {
 			return nil, err
 		}
-		m.overlaps = append(m.overlaps, f.conflicting(sprint, discard)...)
+		m.overlaps = append(m.overlaps, f.conflicting(sc)...)
 		before := m.acc
 		if err := m.merge(f.Label(), f.d, take, func(path string, others []string) (string, error) {
-			return f.overlap(store, tip, path, sprint, others)
+			return f.overlap(store, tip, path, sc, others)
 		}); err != nil {
 			return nil, err
 		}
 		if m.acc != before {
 			p.Others = append(p.Others, fmt.Sprintf("note: published %s from %s; that clone drops them from its "+
-				"draft when it follows onto a records branch with this close", strings.Join(take, ", "), f.Label()))
+				"draft when it follows onto a records branch with this %s", strings.Join(take, ", "), f.Label(), p.What()))
 		}
 	}
 	if m.overlaps != nil {
@@ -365,8 +400,9 @@ func (m *merging) merge(label string, d draftState, take []string, why func(stri
 }
 
 // sprintPages is what the close takes from one draft: the drop (the sprint's pages; on a branch with no worktree also
-// those an earlier close took), and the sprint's pages to publish, sorted.
-func sprintPages(store string, w Workspace, d draftState, sprint string, discard []string) (drop, []string, error) {
+// those an earlier close took), and the sprint's pages to publish, sorted; with sc.only, just that page.
+func sprintPages(store string, w Workspace, d draftState, sc scope) (drop, []string, error) {
+	sprint, discard := sc.sprint, sc.discard
 	x := drop{w: w, d: d}
 	var take []string
 	for page, s := range d.conflicts {
@@ -375,7 +411,7 @@ func sprintPages(store string, w Workspace, d draftState, sprint string, discard
 		}
 	}
 	for page, s := range d.tags {
-		if s != sprint {
+		if s != sprint || sc.outside(page) {
 			continue
 		}
 		x.pages = append(x.pages, page)
@@ -390,7 +426,8 @@ func sprintPages(store string, w Workspace, d draftState, sprint string, discard
 			take = append(take, page)
 		}
 	}
-	if w.Dir == "" { // with no worktree to follow, the drop takes every published page out: untagged or named so
+	// with no worktree to follow, the drop takes every published page out: untagged or named so
+	if w.Dir == "" && sc.only == "" {
 		closed, err := d.closed(store)
 		if err != nil {
 			return drop{}, nil, err
@@ -428,6 +465,44 @@ func mayHold(store string, w Workspace, sprint string) (bool, error) {
 	return false, nil
 }
 
+// Unpublished is whether a draft of the clone, or another clone's as last fetched, holds page for sprint that no
+// publish of the sprint took: tagged with the sprint, and no "Published:" line of the sprint since its base names it.
+// A draft pm cannot read is left out, as PlanPublish refuses it.
+func Unpublished(store, sprint, page string) (bool, error) {
+	branches, err := DraftBranches(store)
+	if err != nil {
+		return false, err
+	}
+	fetched, err := FetchedDrafts(store)
+	if err != nil {
+		return false, err
+	}
+	var drafts []draftState
+	for _, w := range branches {
+		if d, err := readDraft(store, w); err == nil {
+			drafts = append(drafts, d)
+		}
+	}
+	for _, f := range fetched {
+		if f.Err == nil {
+			drafts = append(drafts, f.d)
+		}
+	}
+	for _, d := range drafts {
+		if d.tags[page] != sprint {
+			continue
+		}
+		done, err := publishedSince(store, d.base, page, sprint)
+		if err != nil {
+			return false, err
+		}
+		if !done {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // PublishedBy is whether a close of sprint published page on the records branch (its "Published:" line), ever.
 func PublishedBy(store, page, sprint string) (bool, error) {
 	log, err := Git(store, "log", "--format=%B", "refs/heads/"+Branch, "--", page)
@@ -437,24 +512,25 @@ func PublishedBy(store, page, sprint string) (bool, error) {
 	return slices.Contains(strings.Split(log, "\n"), publishedTag+page+" "+sprint), nil
 }
 
-// conflicting is why each page the draft marks as the sprint's, in conflict, holds the close, unless discarded: a
-// follow left the edit with conflict markers, uncommitted, so the draft commit no longer holds it.
-func conflicting(w Workspace, d draftState, sprint string, discard []string) []string {
+// conflicting is why each page the draft marks as the sprint's, in conflict, holds the close, unless discarded or
+// outside sc: a follow left the edit with conflict markers, uncommitted, so the draft commit no longer holds it.
+func conflicting(w Workspace, d draftState, sc scope) []string {
+	sprint := sc.sprint
 	var out []string
 	for _, page := range slices.Sorted(maps.Keys(d.conflicts)) {
-		if d.conflicts[page] != sprint || slices.Contains(discard, page) {
+		if d.conflicts[page] != sprint || slices.Contains(sc.discard, page) || sc.outside(page) {
 			continue
 		}
 		slug := strings.TrimSuffix(path.Base(page), ".md")
 		if w.Dir == "" {
 			out = append(out, fmt.Sprintf("records/%s on %s holds the sprint's edit in conflict, uncommitted, and its "+
-				"worktree is gone with the edit: redo it in a workspace of your own and pm commit --sprint %s it, or "+
-				"drop it with --discard %s --reason \"…\"", page, w.Branch(), sprint, slug))
+				"worktree is gone with the edit: redo it in a workspace of your own and pm commit --sprint %s it%s",
+				page, w.Branch(), sprint, sc.orDrop(slug)))
 			continue
 		}
 		out = append(out, fmt.Sprintf("records/%s in worktree %s holds the sprint's edit with conflict markers a follow "+
-			"left, uncommitted: resolve them there and pm commit --sprint %s it, or drop it with --discard %s "+
-			"--reason \"…\"", page, w.Code, sprint, slug))
+			"left, uncommitted: resolve them there and pm commit --sprint %s it%s", page, w.Code, sprint,
+			sc.orDrop(slug)))
 	}
 	return out
 }
@@ -495,7 +571,8 @@ func (d draftState) pending(store string) ([]string, error) {
 
 // overlap is why the draft on w cannot publish path, and the way out: the records commits that changed it since the
 // draft's base, or the sprint's earlier drafts (others) that changed it in this merge.
-func overlap(store string, w Workspace, d draftState, tip, path, sprint string, others []string) (string, error) {
+func overlap(store string, w Workspace, d draftState, tip, path string, sc scope, others []string) (string, error) {
+	sprint := sc.sprint
 	log, err := Git(store, "log", "--reverse", "--cherry-pick", "--right-only", "--format=%h %s", d.base+"..."+tip,
 		"--", path)
 	if err != nil {
@@ -513,19 +590,27 @@ func overlap(store string, w Workspace, d draftState, tip, path, sprint string, 
 		return fmt.Sprintf("%s overlaps what the records branch published since its base, in %s: bring the records "+
 			"branch into that workspace with any pm write in %s (pm commit with no path does, and lists what is "+
 			"uncommitted), which leaves conflict markers in its records/%s; resolve them, pm commit --sprint %s it, "+
-			"then pm sprint close %s again", page, strings.Join(commits, "; "), w.Code, path, sprint, sprint), nil
+			"then %s again", page, strings.Join(commits, "; "), w.Code, path, sprint, sc.again), nil
 	case len(commits) > 0:
 		return fmt.Sprintf("%s overlaps what the records branch published since its base, in %s, and its worktree is "+
 			"gone: put its text (git -C %s show %s:%s) into records/%s of a worktree of your own, resolve it with the "+
 			"published one and pm commit --sprint "+sprint+" it there, delete the old draft with git -C %s branch -D %s once you took "+
-			"every page it holds, then pm sprint close %s again", page, strings.Join(commits, "; "), store,
-			w.Branch(), path, path, store, w.Branch(), sprint), nil
+			"every page it holds, then %s again", page, strings.Join(commits, "; "), store,
+			w.Branch(), path, path, store, w.Branch(), sc.again), nil
 	default:
 		return fmt.Sprintf("%s overlaps the sprint's draft of it on %s: bring both edits into one workspace's "+
 			"records/%s and pm commit --sprint %s it there, put the page back to its published text in the other and "+
-			"pm commit --sprint %s it there, which drops it from that draft, then pm sprint close %s again", page,
-			strings.Join(others, ", "), path, sprint, sprint, sprint), nil
+			"pm commit --sprint %s it there, which drops it from that draft, then %s again", page,
+			strings.Join(others, ", "), path, sprint, sprint, sc.again), nil
 	}
+}
+
+// What names the publish in its texts: "close", or "publish" for pm design publish's.
+func (p *Publish) What() string {
+	if p.Early {
+		return "publish"
+	}
+	return "close"
 }
 
 // Trailer is the close's records-commit lines naming each page it publishes as the sprint's.
@@ -541,6 +626,9 @@ func (p *Publish) Trailer(sprint string) string {
 // commit: a workspace's draft commit keeps its tree and loses their tags (its next follow drops them), a branch with
 // no worktree loses them from its tree, and one left with nothing is deleted with its recorded base.
 func (p *Publish) Drop(store string) error {
+	if err := RequireLock(store); err != nil {
+		return err
+	}
 	var script strings.Builder
 	for _, x := range p.drops {
 		old := x.d.head
@@ -574,8 +662,11 @@ func (p *Publish) Drop(store string) error {
 	if script.Len() == 0 {
 		return nil
 	}
-	_, err := gitIn(store, nil, "start\n"+script.String()+"prepare\ncommit\n", "update-ref", "-m",
-		"pm: sprint close", "--stdin")
+	label := "pm: sprint close"
+	if p.Early {
+		label = "pm: design publish"
+	}
+	_, err := gitIn(store, nil, "start\n"+script.String()+"prepare\ncommit\n", "update-ref", "-m", label, "--stdin")
 	return err
 }
 

@@ -7,8 +7,9 @@
 //
 // A design page publishes at its sprint's close, once its PRs are on main (the record-drafts page), so every covers
 // pattern of a published page must match a file on the remote's main (MissingOnMain): pm check holds them there, and
-// pm sprint close holds every pattern of a page it publishes. A draft page names the files of its own
-// worktree's branch, which pm check holds it to in that worktree.
+// pm sprint close holds every pattern of a page it publishes, as pm design publish does for the one page it publishes
+// before the close (PlanPage). A draft page names the files of its own worktree's branch, which pm check holds it to
+// in that worktree.
 //
 // The gate reads a PR's changed files with gh api --paginate repos/<o>/<r>/pulls/<n>/files, a rename's old path too.
 package design
@@ -319,6 +320,18 @@ type Verdict struct {
 
 // OK says whether the page passes the gate.
 func (v Verdict) OK() bool { return v.Edited || v.Waiver != "" }
+
+// Slugs is the design pages' slugs, sorted.
+func Slugs(recs []*records.Record) []string {
+	var out []string
+	for _, rec := range recs {
+		if rec.Type() == "design" && !slices.Contains(out, rec.Name()) {
+			out = append(out, rec.Name())
+		}
+	}
+	sort.Strings(out)
+	return out
+}
 
 // Covered says whether any design page has covers; with none there is nothing to gate.
 func Covered(recs []*records.Record) bool {

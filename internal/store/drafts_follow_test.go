@@ -33,10 +33,29 @@ func workspace(t *testing.T, root, store, name string) Workspace {
 // publish commits text at rel on the records branch from the store, as pm commit and the one-shot writes do.
 func publish(t *testing.T, store, rel, text string) string {
 	t.Helper()
-	if err := Apply(store, []Write{{Path: filepath.Join(store, rel), Text: text}}, "publish "+rel, "", ""); err != nil {
+	if err := locked(t, store, func() error {
+		return Apply(store, []Write{{Path: filepath.Join(store, rel), Text: text}}, "publish "+rel, "", "")
+	}); err != nil {
 		t.Fatal(err)
 	}
 	return sh(t, store, "git rev-parse --short HEAD")
+}
+
+// locked runs f under the store's lock, as pm's write commands run their records writes (RequireLock).
+func locked(t *testing.T, store string, f func() error) error {
+	t.Helper()
+	unlock, err := Lock(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	return f()
+}
+
+// applyLocked is Apply under the store's lock.
+func applyLocked(t *testing.T, store string, writes []Write, message, undo, prefix string) error {
+	t.Helper()
+	return locked(t, store, func() error { return Apply(store, writes, message, undo, prefix) })
 }
 
 func read(t *testing.T, dir, rel string) string {

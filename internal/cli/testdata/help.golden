@@ -15,7 +15,7 @@ positional arguments:
     need                needs of any kind: decisions, actions and reviews
     reply               the owner's replies from the site
     doc                 free-form dated docs
-    design              design pages: create or rename one, or record why one stays as it is
+    design              design pages: create or rename one, record why one stays as it is, or publish one's draft early
     postmortem          incident postmortems
     project             projects
     sprint              sprints
@@ -59,7 +59,7 @@ positional arguments:
     need                needs of any kind: decisions, actions and reviews
     reply               the owner's replies from the site
     doc                 free-form dated docs
-    design              design pages: create or rename one, or record why one stays as it is
+    design              design pages: create or rename one, record why one stays as it is, or publish one's draft early
     postmortem          incident postmortems
     project             projects
     sprint              sprints
@@ -370,13 +370,14 @@ options:
   --to NEW_SLUG  the new slug, lowercase words joined by '-', without the date
   --title TITLE  the new title
 ===== pm design --help
-usage: pm design [-h] {new,rename,unchanged} ...
+usage: pm design [-h] {new,rename,unchanged,publish} ...
 
 positional arguments:
-  {new,rename,unchanged}
+  {new,rename,unchanged,publish}
     new                 create records/design/<slug>.md with every template section
     rename              rename a design page, its slug or title or both, and rewrite every record's links and waivers to it
     unchanged           record why a design page stays as it is although the sprint's PR changes code it covers
+    publish             publish an open sprint's drafts of one design page before the sprint's close
 
 options:
   -h, --help            show this help message and exit
@@ -416,6 +417,18 @@ options:
   -h, --help       show this help message and exit
   --sprint ID      the open sprint whose PR changes the covered code
   --reason REASON  why the page stays true, in one line
+===== pm design publish --help
+usage: pm design publish [-h] --sprint ID --reason REASON slug
+
+Publish the sprint's drafts of one design page now, as pm sprint close publishes them, and record why as a sprint decision of source agent, in one records commit. It takes the page's drafts for the sprint from every worktree's records workspace, every drafts/ branch of the clone and the other clones' drafts, fetched first, and drops the page from them; the sprint's other pages stay drafts. It is refused when the sprint is closed or has no draft of the page, while this worktree's records workspace has uncommitted edits to it, on an overlap or a conflict as the close refuses one, and while a covers pattern of the page matches no file on the remote's main. The page counts as updated in the sprint for the design-page gate; a later edit of it in the sprint is a new draft, published at the close.
+
+positional arguments:
+  slug             the design page's slug (records/design/<slug>.md)
+
+options:
+  -h, --help       show this help message and exit
+  --sprint ID      the open sprint whose drafts of the page to publish
+  --reason REASON  why the page cannot wait for the sprint's close, in one line
 ===== pm postmortem --help
 usage: pm postmortem [-h] {new} ...
 

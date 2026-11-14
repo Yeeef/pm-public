@@ -5,7 +5,8 @@
 // git archive. drafts.go lists the drafts the site serves beside them as versions: the store's uncommitted edits, as
 // one draft, and each code worktree's records workspace (drafts_workspace.go), which follows the records branch and
 // holds its draft commit (drafts_follow.go), then each other clone's draft commit as last fetched. pm sprint close
-// publishes a sprint's design pages from the draft commits (drafts_publish.go). The pm service's sync pushes this
+// publishes a sprint's design pages from the draft commits, and pm design publish one of them before the close
+// (drafts_publish.go). The pm service's sync pushes this
 // clone's draft commits to the remote under its clone id and fetches the other clones' (drafts_refs.go).
 //
 // It also keeps a design page's dates and the commits on the main branch to the page's covered files after them
@@ -27,6 +28,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode"
@@ -424,8 +426,12 @@ func Uncommitted(store string, paths []string) ([]string, error) {
 }
 
 // Lock holds an exclusive lock on the store, shared by every worktree, across a write and its commit; Unlock releases
-// it.
+// it. The process notes each store it holds, which every records write requires (RequireLock).
 func Lock(store string) (unlock func(), err error) {
+	key, err := filepath.EvalSymlinks(store)
+	if err != nil {
+		return nil, err
+	}
 	fd, err := syscall.Open(store, syscall.O_RDONLY|syscall.O_CLOEXEC, 0) // git children must not hold the lock
 	if err != nil {
 		return nil, &fs.PathError{Op: "open", Path: store, Err: err}
@@ -434,7 +440,38 @@ func Lock(store string) (unlock func(), err error) {
 		syscall.Close(fd)
 		return nil, &fs.PathError{Op: "flock", Path: store, Err: err}
 	}
-	return func() { syscall.Close(fd) }, nil
+	locks.Lock()
+	locks.held[key]++
+	locks.Unlock()
+	return func() {
+		locks.Lock()
+		if locks.held[key]--; locks.held[key] == 0 {
+			delete(locks.held, key)
+		}
+		locks.Unlock()
+		syscall.Close(fd) //nolint:errcheck // closing the descriptor ends the flock; unlock has no caller to tell
+	}, nil
+}
+
+// locks is how many of this process's Locks hold each store, by its resolved path.
+var locks = struct {
+	sync.Mutex
+	held map[string]int
+}{held: map[string]int{}}
+
+// RequireLock fails unless this process holds the store's lock (Lock): a records write outside it, such as a write
+// command that does not take the lock, is a bug, refused before it writes.
+func RequireLock(store string) error {
+	key, err := filepath.EvalSymlinks(store)
+	if err != nil {
+		return err
+	}
+	locks.Lock()
+	defer locks.Unlock()
+	if locks.held[key] == 0 {
+		return fmt.Errorf("pm bug: a records write in %s without the records lock; nothing was written", store)
+	}
+	return nil
 }
 
 // WriteAtomic writes text to p through a temporary file in its directory, keeping an existing file's mode.
@@ -553,8 +590,11 @@ func (r *Refusal) Error() string { return r.Msg }
 
 // Apply writes the records and commits exactly those files on the records branch, with the message prefix+message.
 // If a write or the commit fails, the files are restored, so the failure leaves nothing behind; undo names the command
-// that undoes the work-store step, if any.
+// that undoes the work-store step, if any. It refuses unless this process holds the store's lock (RequireLock).
 func Apply(store string, writes []Write, message, undo, prefix string) error {
+	if err := RequireLock(store); err != nil {
+		return err
+	}
 	hint := ""
 	if undo != "" {
 		hint = "; undo the work-store step with: " + undo

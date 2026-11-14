@@ -53,7 +53,7 @@ func raiseReview(e *env, p *Parsed) (string, error) {
 	}
 	parent := sprints[0]
 	designs := dedupe(p.Values["design"])
-	known := r.designSlugs()
+	known := design.Slugs(r.recs)
 	for _, slug := range designs {
 		if !slices.Contains(known, slug) {
 			list := strings.Join(known, ", ")

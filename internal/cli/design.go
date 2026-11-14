@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -43,18 +42,6 @@ func (r *repo) designGate(pr string, sprintIDs []string, files func() ([]string,
 	return design.Gate(r.records, pr, sprints, r.recs, files)
 }
 
-// designSlugs is the design pages' slugs, sorted.
-func (r *repo) designSlugs() []string {
-	var out []string
-	for _, rec := range r.recs {
-		if rec.Type() == "design" && !slices.Contains(out, rec.Name()) {
-			out = append(out, rec.Name())
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
 // cmdDesignUnchanged is pm design unchanged: a sprint decision recording why a design page stays as it is although the
 // sprint's PR changes code it covers, in the form the gate reads (design.WaiverText).
 func cmdDesignUnchanged(e *env, p *Parsed) (string, error) {
@@ -74,7 +61,7 @@ func cmdDesignUnchanged(e *env, p *Parsed) (string, error) {
 	if it := r.item(id); it == nil || it.Status == work.Closed {
 		return "", refuse("sprint %s is closed or not in the work store; waive a page in an open sprint", id)
 	}
-	if known := r.designSlugs(); !slices.Contains(known, slug) {
+	if known := design.Slugs(r.recs); !slices.Contains(known, slug) {
 		return "", refuse("no design page %s; known: %s", strconv.Quote(slug), strings.Join(known, ", "))
 	}
 	if _, ok := design.Waivers(rec)[slug]; ok {
@@ -136,4 +123,38 @@ func renameRecord(e *env, p *Parsed, kind string, check renameCheck) (string, er
 		return "", err
 	}
 	return r.apply(w, msg, "pm: ")
+}
+
+// cmdDesignPublish is pm design publish: the open sprint's drafts of one design page, published before its close as
+// the close publishes them, with a sprint decision of why, in one records commit (design.PlanPage).
+func cmdDesignPublish(e *env, p *Parsed) (string, error) {
+	reason, err := decisionLine("--reason", p.Get("reason"))
+	if err == nil {
+		err = design.FetchDrafts(e.here, e.records) // before the records lock: it fetches
+	}
+	if err != nil {
+		return "", err
+	}
+	r, err := e.load(false)
+	if err != nil {
+		return "", err
+	}
+	rec, err := r.openSprint(p.Get("sprint"))
+	var c *design.Early
+	if err == nil {
+		c, err = design.PlanPage(e.here, r.records, r.root, rec, p.Get("slug"), reason, decisionBlock)
+	}
+	if err == nil {
+		err = r.checkPlanned(c.Commit, nil)
+	}
+	if err == nil {
+		_, err = r.apply(c.Commit, c.Message, "pm: ")
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := closeDone(c.Closing, r.records); err != nil {
+		return "", fmt.Errorf("%w; the page is published, so the sprint's close drops its drafts", err)
+	}
+	return "recorded the decision in " + r.rel(rec.Path) + "; " + c.Said(nil), nil
 }

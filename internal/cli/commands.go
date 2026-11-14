@@ -265,7 +265,7 @@ var tree = &command{
 		},
 		{
 			Name:    "design",
-			Help:    "design pages: create or rename one, or record why one stays as it is",
+			Help:    "design pages: create or rename one, record why one stays as it is, or publish one's draft early",
 			SubDest: "sub",
 			Subs: []*command{
 				{
@@ -296,6 +296,16 @@ var tree = &command{
 						{Dest: "slug", Required: true, Kind: value, Help: "the design page's slug (records/design/<slug>.md)"},
 						{Flags: []string{"--sprint"}, Dest: "sprint", Metavar: []string{"ID"}, Required: true, Kind: value, Help: "the open sprint whose PR changes the covered code"},
 						{Flags: []string{"--reason"}, Dest: "reason", Required: true, Kind: value, Help: "why the page stays true, in one line"},
+					},
+				},
+				{
+					Name:        "publish",
+					Help:        "publish an open sprint's drafts of one design page before the sprint's close",
+					Description: "Publish the sprint's drafts of one design page now, as pm sprint close publishes them, and record why as a sprint decision of source agent, in one records commit. It takes the page's drafts for the sprint from every worktree's records workspace, every drafts/ branch of the clone and the other clones' drafts, fetched first, and drops the page from them; the sprint's other pages stay drafts. It is refused when the sprint is closed or has no draft of the page, while this worktree's records workspace has uncommitted edits to it, on an overlap or a conflict as the close refuses one, and while a covers pattern of the page matches no file on the remote's main. The page counts as updated in the sprint for the design-page gate; a later edit of it in the sprint is a new draft, published at the close.",
+					Args: []arg{
+						{Dest: "slug", Required: true, Kind: value, Help: "the design page's slug (records/design/<slug>.md)"},
+						{Flags: []string{"--sprint"}, Dest: "sprint", Metavar: []string{"ID"}, Required: true, Kind: value, Help: "the open sprint whose drafts of the page to publish"},
+						{Flags: []string{"--reason"}, Dest: "reason", Required: true, Kind: value, Help: "why the page cannot wait for the sprint's close, in one line"},
 					},
 				},
 			},

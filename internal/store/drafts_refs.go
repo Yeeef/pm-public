@@ -241,11 +241,12 @@ func (f Fetched) draft(store string) Draft {
 }
 
 // takes is the pages the close of sprint takes from the fetched draft, sorted: those it tags with the sprint, less
-// discard and those a close of the sprint published since the draft's base.
-func (f Fetched) takes(store, sprint string, discard []string) ([]string, error) {
+// discard, those outside sc, and those a close of the sprint published since the draft's base.
+func (f Fetched) takes(store string, sc scope) ([]string, error) {
+	sprint := sc.sprint
 	var take []string
 	for page, s := range f.d.tags {
-		if s != sprint || slices.Contains(discard, page) {
+		if s != sprint || slices.Contains(sc.discard, page) || sc.outside(page) {
 			continue
 		}
 		done, err := publishedSince(store, f.d.base, page, sprint)
@@ -273,24 +274,25 @@ func (f Fetched) mayHold(sprint string) bool {
 }
 
 // conflicting is why each page the fetched draft marks as the sprint's, in conflict, holds the close, unless
-// discarded.
-func (f Fetched) conflicting(sprint string, discard []string) []string {
+// discarded or outside sc.
+func (f Fetched) conflicting(sc scope) []string {
+	sprint := sc.sprint
 	var out []string
 	for _, page := range slices.Sorted(maps.Keys(f.d.conflicts)) {
-		if f.d.conflicts[page] != sprint || slices.Contains(discard, page) {
+		if f.d.conflicts[page] != sprint || slices.Contains(sc.discard, page) || sc.outside(page) {
 			continue
 		}
 		out = append(out, fmt.Sprintf("records/%s in clone %s's worktree %s holds the sprint's edit with conflict "+
-			"markers a follow left, uncommitted: resolve them there, pm commit --sprint %s it and pm push there, or drop "+
-			"it with --discard %s --reason \"…\"", page, f.Clone, f.Name, sprint,
-			strings.TrimSuffix(path.Base(page), ".md")))
+			"markers a follow left, uncommitted: resolve them there, pm commit --sprint %s it and pm push there%s", page,
+			f.Clone, f.Name, sprint, sc.orDrop(strings.TrimSuffix(path.Base(page), ".md"))))
 	}
 	return out
 }
 
 // overlap is why the fetched draft cannot publish p, and the way out: the records commits that changed it since the
 // draft's base, or the sprint's earlier drafts (others) that changed it in this merge.
-func (f Fetched) overlap(store, tip, p, sprint string, others []string) (string, error) {
+func (f Fetched) overlap(store, tip, p string, sc scope, others []string) (string, error) {
+	sprint := sc.sprint
 	commits, err := Git(store, "log", "--reverse", "--cherry-pick", "--right-only", "--format=%h %s",
 		f.d.base+"..."+tip, "--", p)
 	if err != nil {
@@ -302,20 +304,20 @@ func (f Fetched) overlap(store, tip, p, sprint string, others []string) (string,
 		return fmt.Sprintf("%s is drafted on records commits this clone's records branch does not have yet (its base "+
 			"%.12s): bring this clone's records branch up to the remote's with pm push; if it is up to date, that "+
 			"clone's draft sits on records commits it has since rebased, and a pm write in its worktree %s then pm push "+
-			"there move it onto the remote's; then pm sprint close %s again", page, f.d.base, f.Name, sprint), nil
+			"there move it onto the remote's; then %s again", page, f.d.base, f.Name, sc.again), nil
 	}
 	if commits != "" {
 		return fmt.Sprintf("%s overlaps what the records branch published since its base, in %s: in clone %s, once "+
 			"its records branch has these commits (its pm push rebases onto the remote's once it has a records commit "+
 			"of its own), any pm write in worktree %s brings them in as conflict markers; resolve them, pm commit "+
-			"--sprint %s it and pm push there, then pm sprint close %s again here", page,
-			strings.Join(strings.Split(commits, "\n"), "; "), f.Clone, f.Name, sprint, sprint), nil
+			"--sprint %s it and pm push there, then %s again here", page,
+			strings.Join(strings.Split(commits, "\n"), "; "), f.Clone, f.Name, sprint, sc.again), nil
 	}
 	return fmt.Sprintf("%s overlaps the sprint's draft of it on %s: bring both edits into one draft's records/%s (git "+
 		"-C %s show %s:%s is this one's text) and pm commit --sprint %s it there; put the page back to its published "+
 		"text in the other and pm commit --sprint %s it there, which drops it from that draft (in clone %s, then pm "+
-		"push there); then pm sprint close %s again", page, strings.Join(others, ", "), p, store, f.Ref(), p, sprint,
-		sprint, f.Clone, sprint), nil
+		"push there); then %s again", page, strings.Join(others, ", "), p, store, f.Ref(), p, sprint,
+		sprint, f.Clone, sc.again), nil
 }
 
 // live is whether a draft commit still holds what other clones need: a conflict mark, or a page that no close of its

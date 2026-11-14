@@ -58,7 +58,8 @@ func TestACloseStoppedBeforeItDroppedTheDraftsPublishesNothingAgain(t *testing.T
 	if len(p.Pages) != 1 || p.Pages["design/p.md"] == nil || *p.Pages["design/p.md"] != want {
 		t.Fatalf("Pages = %v; want p with both drafts' edits", p.Pages)
 	}
-	err = Apply(store, []Write{{Path: filepath.Join(store, "design/p.md"), Text: want}}, "close\n\n"+p.Trailer("pm-1"),
+	err = applyLocked(t, store, []Write{{Path: filepath.Join(store, "design/p.md"), Text: want}},
+		"close\n\n"+p.Trailer("pm-1"),
 		"", "")
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +68,7 @@ func TestACloseStoppedBeforeItDroppedTheDraftsPublishesNothingAgain(t *testing.T
 	if err != nil || len(again.Pages) != 0 {
 		t.Fatalf("the plan after the records commit: %v, %v; want nothing to publish", again, err)
 	}
-	if err := again.Drop(store); err != nil {
+	if err := locked(t, store, func() error { return again.Drop(store) }); err != nil {
 		t.Fatal(err)
 	}
 	if pages, tags, err := DraftPages(store, two); err != nil || len(pages) != 1 ||
@@ -96,7 +97,7 @@ func TestFollowCarriesADraftPagesSprintAcrossARenameOnRecords(t *testing.T) {
 	w := workspace(t, root, store, "wt")
 	draft(t, store, w, "design/p.md", "c\n", "C draft\n", "pm-1")
 	renamed := strings.Replace(text, "title: P", "title: R", 1)
-	if err := Apply(store, []Write{{Path: filepath.Join(store, "design/p.md"), Remove: true},
+	if err := applyLocked(t, store, []Write{{Path: filepath.Join(store, "design/p.md"), Remove: true},
 		{Path: filepath.Join(store, "design/r.md"), Text: renamed}}, "rename p to r", "", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -136,11 +137,11 @@ func TestARemovedWorktreesNameIsReusedOnceItsDraftIsPublished(t *testing.T) {
 		for path, text := range p.Pages {
 			writes = append(writes, Write{Path: filepath.Join(store, path), Text: *text})
 		}
-		if err := Apply(store, writes, "close\n\n"+p.Trailer(sprint), "", ""); err != nil {
+		if err := applyLocked(t, store, writes, "close\n\n"+p.Trailer(sprint), "", ""); err != nil {
 			t.Fatal(err)
 		}
 		if drop {
-			if err := p.Drop(store); err != nil {
+			if err := locked(t, store, func() error { return p.Drop(store) }); err != nil {
 				t.Fatal(err)
 			}
 		}

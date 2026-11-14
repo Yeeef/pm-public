@@ -29,6 +29,7 @@ var agentCommands = map[string]agentCommand{
 	"doc rename":       cmdDocRename,
 	"design new":       cmdDesignNew,
 	"design unchanged": cmdDesignUnchanged,
+	"design publish":   cmdDesignPublish,
 	"design rename":    cmdDesignRename,
 	"postmortem new":   cmdPostmortemNew,
 	"project open":     cmdProjectOpen,
@@ -52,7 +53,7 @@ var agentCommands = map[string]agentCommand{
 // writes both stores takes (the pm-go page, Store access).
 var writes = map[string]bool{"finding add": true, "feedback add": true, "decision add": true, "decision need": true,
 	"need close": true, "action need": true, "doc new": true, "doc rename": true, "design new": true,
-	"design rename": true, "design unchanged": true,
+	"design rename": true, "design unchanged": true, "design publish": true,
 	"postmortem new": true, "project open": true, "sprint open": true, "sprint close": true,
 	"sprint move": true, "sprint edit": true, "project reopen": true, "project edit": true, "sprint reopen": true,
 	"task add": true, "task close": true, "task move": true, "commit": true}
