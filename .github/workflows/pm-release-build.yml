@@ -46,7 +46,7 @@ jobs:
       matrix:
         include:
           - target: darwin-arm64
-            runner: macos-14
+            runner: macos-15
           - target: linux-amd64
             runner: ubuntu-22.04  # glibc 2.35, the oldest the release links against
     runs-on: ${{ matrix.runner }}

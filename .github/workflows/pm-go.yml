@@ -156,9 +156,9 @@ jobs:
         include:
           # pm's link waits on I/O more than it computes, so it runs beside the tests; internal/work's after them: all three
           # at once took as long (96 s against 98 s), the runner's 3 cores being busy either way
-          - {target: darwin-arm64, runner: macos-14, suite: build-test, cache: build, save: true, binary: true,
+          - {target: darwin-arm64, runner: macos-15, suite: build-test, cache: build, save: true, binary: true,
              run: make -j2 go-build-pm go-test-but-work && make go-test-work-macos}
-          - {target: darwin-arm64, runner: macos-14, suite: race, cache: race, save: true, run: make -j2 go-test-race}
+          - {target: darwin-arm64, runner: macos-15, suite: race, cache: race, save: true, run: make -j2 go-test-race}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     env:

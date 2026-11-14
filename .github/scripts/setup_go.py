@@ -6,7 +6,7 @@
 It downloads go.dev's archive of go.mod's `go` version for this OS and architecture, checks it against the sha256
 go.dev lists for that file, unpacks it under $RUNNER_TEMP and appends its bin to $GITHUB_PATH; the step's output
 `go-version` is the version. actions/setup-go does the same and then copies the unpacked tree into the runner's tool
-cache, which takes 12 s of its 14-20 s on macos-14 and serves no later run: each job runs on a fresh runner.
+cache, which takes 12 s of its 14-20 s on the macOS runner and serves no later run: each job runs on a fresh runner.
 Any mismatch fails the step.
 """
 from __future__ import annotations
