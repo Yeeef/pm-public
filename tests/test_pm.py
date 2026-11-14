@@ -2397,6 +2397,76 @@ def test_search_prints_the_records_and_items_holding_its_words_best_first(repo):
 DAY2 = "---\ntype: day\ndate: 2026-10-02\n---\n\n## Today\n\n> What are we chasing today, and why now?\n\nMore.\n"
 
 
+def test_sprint_open_and_raising_a_need_print_possibly_related_hits_and_task_add_and_claim_do_not(repo):
+    """Related hits (the work-context design page): pm sprint open (its title), pm decision need (title and question)
+    and pm action need (its title) print pm search's top hits under a possibly-related line, never the item they
+    create nor, for a need, the task or sprint it is raised under, then the pm search command; no hit prints nothing; pm task add and pm task claim print none."""
+    (repo.records / "docs").mkdir()
+    repo.write("docs/2026-10-02-lexer.md", "---\ntype: doc\ntitle: Lexer\ndate: 2026-10-02\nproject: demo\n---\n\n"
+               "## Summary\n\nWe chose a hand-written lexer over a generated one.\n")
+    repo.commit("a doc")
+    head = "possibly related prior work (pm search on its words; read one with pm show):"
+
+    def block(out: str) -> list[str]:
+        lines = out.splitlines()
+        return lines[lines.index(head) + 1:] if head in lines else []
+
+    res = repo.pm("sprint", "open", "demo", "--title", "Rewrite the lexer", text=FRAME)
+    assert res.returncode == 0, res.stderr
+    hits = block(res.stdout)
+    assert hits and hits[-1] == "more: pm search rewrite the lexer", res.stdout
+    assert any(re.match(r"doc\s+2026-10-02\s+-\s+docs/2026-10-02-lexer Summary\s+We chose a hand-written lexer", h)
+               for h in hits[:-1]), res.stdout
+    opened = re.search(r"record records/sprints/(\S+)\.md", res.stdout)[1]
+    sprint = re.search(r": epic (\S+),", res.stdout)[1]
+    assert not any(opened + " " in h for h in hits), res.stdout
+
+    def raised_under(res, *parents: str) -> list[str]:  # the hits, which hold neither the need nor its parents
+        assert res.returncode == 0, res.stderr
+        hits = block(res.stdout)
+        need = res.stdout.split()[3 if res.stdout.startswith("raised decision") else 2]
+        assert not any(f"  {x} " in h + " " for x in (need, *parents) for h in hits), res.stdout
+        return hits
+
+    hits = raised_under(repo.pm("decision", "need", "--title", "Parser choice", "--sprint", sprint,
+                                "--question", "Which lexer do we keep?", "--fact", "Two exist.",
+                                "--option", "a", "The hand-written one.", "--cost", "a", "we maintain it.",
+                                "--option", "b", "A generated one.", "--cost", "b", "a build step.",
+                                "--default", "a", "It works today."), opened)
+    assert hits[-1] == "more: pm search parser choice which lexer do we keep", hits
+    assert any("docs/2026-10-02-lexer" in h for h in hits), hits
+    res = repo.pm("task", "add", "--sprint", sprint, "--title", "Rewrite the lexer")
+    assert res.returncode == 0 and "possibly related" not in res.stdout, res.stdout
+    task = res.stdout.split()[2]
+    hits = raised_under(repo.pm("action", "need", "--title", "Install the lexer", "--task", task, text=ACTION),
+                        task, opened)
+    assert any("docs/2026-10-02-lexer" in h for h in hits), hits
+    res = repo.pm("action", "need", "--title", "Zebra", "--sprint", "repo-demo.1", text=ACTION)
+    assert res.returncode == 0 and head not in res.stdout, res.stdout
+    res = repo.pm("action", "need", "--title", "?! --", "--sprint", "repo-demo.1", text=ACTION)  # no word to search
+    assert res.returncode == 0 and "possibly related" not in res.stdout, res.stdout
+    res = claim(repo, task, "sess-a", cwd=repo.worktree("feature"))
+    assert res.returncode == 0 and "possibly related" not in res.stdout, res.stdout + res.stderr
+
+
+def test_a_failed_related_search_prints_one_line_and_the_write_stays_done(repo):
+    """A search that fails (here the pm service's wait.sock, where pm search asks, moved away; writes reach the work
+    store on its other socket) does not fail pm decision need: the need is raised, and one line names the error."""
+    assert repo.pm("show").returncode == 0  # the service is up
+    sock = repo.root / ".pm/run/wait.sock"
+    assert sock.is_socket()
+    sock.rename(sock.with_name("wait.sock.away"))
+    try:
+        res = repo.pm("decision", "need", "--title", "Parser choice", "--sprint", "repo-demo.1", *SITE_URL)
+    finally:
+        sock.with_name("wait.sock.away").rename(sock)
+    assert res.returncode == 0, res.stderr
+    lines = res.stdout.splitlines()
+    assert lines[0].startswith("raised decision need repo-demo.1.3 under repo-demo.1;"), res.stdout
+    assert len(lines) == 2 and lines[1].startswith("possibly related prior work not searched: "), res.stdout
+    assert "repo-demo.1.3" in repo.items()
+
+
 @pytest.fixture
 def pushed(repo, tmp_path):
     """The repo with a bare origin holding its records branch, and a second clone of origin (repo.other) that can

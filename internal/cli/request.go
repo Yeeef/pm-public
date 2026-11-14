@@ -141,6 +141,20 @@ func raiseNeed(e *env, p *Parsed, kind work.NeedKind) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	searched := title // an action's body is free text, too long a query; a decision's question is one line
+	if kind == work.Decision {
+		searched += " " + p.Get("question")
+	}
+	exclude := []string{parentID} // the work the need is raised under: the task, and its sprint's record
+	for _, id := range append([]string{parentID}, r.x.Ancestors(parentID)...) {
+		if it := r.item(id); it != nil && it.Type == work.Sprint {
+			if rec, err := r.sprint(id); err == nil {
+				exclude = append(exclude, rec.Rel)
+			}
+			break
+		}
+	}
+	hits := related(e, searched, exclude...)
 	ws, err := e.work()
 	if err != nil {
 		return "", err
@@ -153,11 +167,11 @@ func raiseNeed(e *env, p *Parsed, kind work.NeedKind) (string, error) {
 	id := made.ID
 	if kind == work.Action {
 		return fmt.Sprintf("raised action %s under %s; %s; once you see the owner has done it: pm need close %s "+
-			"--reason \"<what you saw>\"", id, parentID, deliveryHint(id), id), nil
+			"--reason \"<what you saw>\"", id, parentID, deliveryHint(id), id) + hits, nil
 	}
 	return fmt.Sprintf("raised decision need %s under %s; %s; once the owner answers: pm decision add --need %s "+
 		"--sprint ID|--project NAME --decision '<the answer>' --reason '<why>' if it sets a rule, else pm need close %s --reason "+
-		"\"<why it sets no rule>\" --text-file - <<'EOF' (the answer, then EOF)", id, parentID, deliveryHint(id), id, id), nil
+		"\"<why it sets no rule>\" --text-file - <<'EOF' (the answer, then EOF)", id, parentID, deliveryHint(id), id, id) + hits, nil
 }
 
 func cmdDecisionNeed(e *env, p *Parsed) (string, error) { return raiseNeed(e, p, work.Decision) }

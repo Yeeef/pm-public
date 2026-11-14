@@ -96,6 +96,7 @@ func cmdSprintOpen(e *env, p *Parsed) (string, error) {
 	if err := r.checkPlanned([]store.Write{{Path: path, Text: text(plannedID)}}, r.with(plan)); err != nil {
 		return "", err
 	}
+	hits := related(e, title)
 	ws, err := e.work()
 	if err != nil {
 		return "", err
@@ -113,7 +114,7 @@ func cmdSprintOpen(e *env, p *Parsed) (string, error) {
 	if err != nil {
 		return "", undoCreate(ws, made.ID, err)
 	}
-	return out + designindex.Block(func() (string, error) { return designindex.Of(r.recs, e.siteURL, prec) }), nil
+	return out + designindex.Block(func() (string, error) { return designindex.Of(r.recs, e.siteURL, prec) }) + hits, nil
 }
 
 // requireCommitted is the records commit a close names; the closed record itself must be committed.
