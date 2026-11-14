@@ -10,8 +10,10 @@
 // socket, a Codex session's codex queue); question.go a question need's answer (none pushed to a Claude Code
 // session, whose pm hook ask takes it; queued to a Codex session unless it answered in its chat first); wait.go the
 // wait socket, on which that hook waits for its question's site reply; search.go pm search's answers on that
-// socket, from the index the service holds in memory; gc.go the store's garbage collection; lifecycle.go install,
-// restart and the probe of a unit that runs the pm at config.BinPath(). internal/cli/serve.go wires it to the clone.
+// socket, from the index the service holds in memory; searchhealth.go that index's heap and searches' durations
+// against the stage 4 trigger, for pm service status and pm show; gc.go the store's garbage collection; lifecycle.go
+// install, restart and the probe of a unit that runs the pm at config.BinPath(). internal/cli/serve.go wires it to the
+// clone.
 package service
 
 import (

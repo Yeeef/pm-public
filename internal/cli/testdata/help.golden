@@ -812,11 +812,15 @@ Port: $PORT, else the installed unit's port, else `port` in .pm/config.toml. Ins
 port. A second clone of the repo on this machine needs its own: PORT=<n> pm service install.
 
 State and logs, in <main checkout>/.pm/run/ (never committed): service.log (pm service logs), push.json
-(each push step's last outcome), push.log (a line per step per run), push.lock (one push at a time).
+(each push step's last outcome), push.log (a line per step per run), push.lock (one push at a time),
+search.json (the search index's measures since the start).
 
 Health (pm service status, pm where): the supervisor holds the unit, and the site answers on its port
 with X-PM-Store naming this clone's store and X-PM-Version naming this pm's build. Status also
-flags a push step that failed or has not succeeded for 1800 s.
+flags a push step that failed or has not succeeded for 1800 s, and prints the search index's
+measures inside the service beside the stage 4 trigger of pm's Search index design page: a search's p50
+over the last 100 searches (limit 50 ms), the first search after the start (limit 1 s), and the index's
+heap (limit 300 MB), the service's live heap less its live heap before the index was built, an upper bound.
 
 Stale build: every 1 s the service rereads the pin in .pm/config.toml; once it pins another version (a
 pull after pm upgrade) the service exits and the supervisor starts the installed pm again, which runs the new
@@ -827,10 +831,10 @@ A unit that runs another program than the installed pm (Python pm's unit runs th
 is stale there too, and session start leaves it: pm service install rewrites it.
 
 Agents: pm prime carries pm where's service line and push state, and pm show warns when a push needs
-attention. When the service is down, run pm service restart; if that fails, raise an action for the
-owner (pm action need) and add a bug task (pm task add). pm init installs the service; pm service stop
-stops it and keeps it stopped, at login and at session start, until pm service restart or pm init;
-pm uninstall stops it and removes its unit.
+attention, and while the search index crosses its stage 4 trigger. When the service is down, run pm
+service restart; if that fails, raise an action for the owner (pm action need) and add a bug task (pm
+task add). pm init installs the service; pm service stop stops it and keeps it stopped, at login and at
+session start, until pm service restart or pm init; pm uninstall stops it and removes its unit.
 
 positional arguments:
   {install,status,restart,stop,logs}
@@ -868,11 +872,15 @@ Port: $PORT, else the installed unit's port, else `port` in .pm/config.toml. Ins
 port. A second clone of the repo on this machine needs its own: PORT=<n> pm service install.
 
 State and logs, in <main checkout>/.pm/run/ (never committed): service.log (pm service logs), push.json
-(each push step's last outcome), push.log (a line per step per run), push.lock (one push at a time).
+(each push step's last outcome), push.log (a line per step per run), push.lock (one push at a time),
+search.json (the search index's measures since the start).
 
 Health (pm service status, pm where): the supervisor holds the unit, and the site answers on its port
 with X-PM-Store naming this clone's store and X-PM-Version naming this pm's build. Status also
-flags a push step that failed or has not succeeded for 1800 s.
+flags a push step that failed or has not succeeded for 1800 s, and prints the search index's
+measures inside the service beside the stage 4 trigger of pm's Search index design page: a search's p50
+over the last 100 searches (limit 50 ms), the first search after the start (limit 1 s), and the index's
+heap (limit 300 MB), the service's live heap less its live heap before the index was built, an upper bound.
 
 Stale build: every 1 s the service rereads the pin in .pm/config.toml; once it pins another version (a
 pull after pm upgrade) the service exits and the supervisor starts the installed pm again, which runs the new
@@ -883,10 +891,10 @@ A unit that runs another program than the installed pm (Python pm's unit runs th
 is stale there too, and session start leaves it: pm service install rewrites it.
 
 Agents: pm prime carries pm where's service line and push state, and pm show warns when a push needs
-attention. When the service is down, run pm service restart; if that fails, raise an action for the
-owner (pm action need) and add a bug task (pm task add). pm init installs the service; pm service stop
-stops it and keeps it stopped, at login and at session start, until pm service restart or pm init;
-pm uninstall stops it and removes its unit.
+attention, and while the search index crosses its stage 4 trigger. When the service is down, run pm
+service restart; if that fails, raise an action for the owner (pm action need) and add a bug task (pm
+task add). pm init installs the service; pm service stop stops it and keeps it stopped, at login and at
+session start, until pm service restart or pm init; pm uninstall stops it and removes its unit.
 
 positional arguments:
   {install,status,restart,stop,logs,run}
@@ -909,7 +917,7 @@ options:
 ===== pm service status --help
 usage: pm service status [-h]
 
-Print the service's health line (as pm where does), each push step's last outcome, every push problem and the log's path. Up means the supervisor holds the unit and the site answers on its port with X-PM-Store naming this store and X-PM-Version naming this pm's build; a push problem is a step whose last run failed or that has not succeeded for 1800 s. Exits non-zero when the service is down, stale or a push needs attention; each line names the command that fixes it.
+Print the service's health line (as pm where does), each push step's last outcome, every push problem, the search index's measures and the log's path. Up means the supervisor holds the unit and the site answers on its port with X-PM-Store naming this store and X-PM-Version naming this pm's build; a push problem is a step whose last run failed or that has not succeeded for 1800 s. Exits non-zero when the service is down, stale or a push needs attention; each line names the command that fixes it.
 
 options:
   -h, --help  show this help message and exit

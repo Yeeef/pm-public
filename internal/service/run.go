@@ -170,6 +170,7 @@ type server struct {
 	movedMu               gosync.Mutex
 	moved                 chan struct{} // closed when the next snapshot is stored: the waits look again (wait.go)
 	searcher              searcher      // pm search's index (search.go)
+	health                searchHealth  // its measures (searchhealth.go)
 }
 
 func (s *server) logf(format string, a ...any) {
@@ -205,8 +206,9 @@ func (s *server) sleep(d time.Duration) bool {
 	}
 }
 
-// spawn runs f on a goroutine that Run waits for before it returns. Only Run, before it waits, and a goroutine spawn
-// started call it, so the wait group never grows during the wait.
+// spawn runs f on a goroutine that Run waits for before it returns. Only Run, before it waits, a goroutine spawn
+// started, and a wait-socket request (Run shuts that socket's server down before it waits) call it, so the wait group
+// never grows during the wait.
 func (s *server) spawn(f func()) {
 	s.wg.Add(1)
 	go func() {
@@ -252,6 +254,9 @@ func Run(d Deps) error {
 		return err
 	}
 	defer s.stop()
+	if err := s.startHealth(time.Now()); err != nil {
+		return err
+	}
 	_, err = exec.LookPath("gh")
 	s.gh = err == nil
 	lns, err := listen(d.Listen, d.Port)

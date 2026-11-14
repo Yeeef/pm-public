@@ -520,8 +520,8 @@ func offPin(main, build string) bool {
 const Stopped = "stopped by pm service stop: it stays stopped at login and at session start; run pm service restart to " +
 	"start it"
 
-// Status is pm service status: the service's health, its pushes and its garbage collection; non-zero when it is
-// down or a push needs attention.
+// Status is pm service status: the service's health, its pushes, its search index against the stage 4 trigger, and its
+// garbage collection; non-zero when it is down or a push needs attention.
 func Status(main, remote string) (int, string, error) {
 	ok, line := Health(main)
 	described, err := pmsync.Describe(main)
@@ -536,6 +536,7 @@ func Status(main, remote string) (int, string, error) {
 	for _, f := range flags {
 		lines = append(lines, "push      needs attention: "+f)
 	}
+	lines = append(lines, SearchLines(main, StageFour)...)
 	lines = append(lines, GCLine(main), fmt.Sprintf("log       %s (pm service logs)", LogPath(main)))
 	code := 0
 	if !ok || len(flags) > 0 {

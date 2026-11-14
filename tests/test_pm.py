@@ -269,6 +269,35 @@ def test_new_records_feedback_projects_and_moves_write_what_they_say(repo):
     assert repo.pm("check").returncode == 0
 
 
+def test_show_warns_while_the_search_index_crosses_its_stage_4_trigger(repo):
+    """pm show adds one line while the measures the pm service keeps for its search index (.pm/run/search.json)
+    cross the stage 4 trigger, naming the crossed limit and the Search index page; under it, and with no index built,
+    no line. (The service's writing of the measures, and the limits lowered, are internal/service's tests.)"""
+    run = repo.root / ".pm/run"
+    run.mkdir(parents=True, exist_ok=True)
+    measures = {"started": "2026-11-14T00:00:00Z", "searches": 3, "first_ms": 120, "recent_ms": [6, 7, 8],
+                "base_heap": 50_000_000, "heap": 90_000_000, "heap_at": "2026-11-14T00:00:01Z"}
+    for recent, first, heap, warned in [(None, None, None, None), ([6, 7, 8], 120, 90_000_000, None),
+                                        ([60, 70, 80], 120, 90_000_000, "a search's p50 in the pm service is 70.0 ms, "
+                                         "over 50.0 ms"),
+                                        ([6, 7, 8], 1500, 400_000_000, "the index's heap is 350.0 MB, over 300.0 MB; "
+                                         "the first search after the start took 1.50 s, over 1.00 s")]:
+        if recent is None:
+            (run / "search.json").unlink(missing_ok=True)
+        else:
+            (run / "search.json").write_text(json.dumps({**measures, "recent_ms": recent, "first_ms": first,
+                                                         "heap": heap}))
+        res = repo.pm("show")
+        assert res.returncode == 0, res.stderr
+        lines = [line for line in res.stdout.splitlines() if "search index" in line]
+        if warned is None:
+            assert lines == [], res.stdout
+        else:
+            assert lines == [f"warning: the search index crossed its stage 4 trigger: {warned}; stage 4 is due (pm "
+                             "service status; the Search index design page, "
+                             "https://github.com/Yeeef/pm/blob/records/design/search-index.md)"], res.stdout
+
+
 def test_feedback_about_any_project_goes_to_the_repo_s_one_feedback_doc(repo):
     """pm feedback add appends to records/docs/pm-feedback.md whatever the entry is about: two projects and none, each
     entry tagged with its project; pm show and pm show --project link that one doc. A per-project doc as pm wrote

@@ -63,6 +63,7 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 			http.StatusConflict)
 		return
 	}
+	s.beforeSearch()
 	start := time.Now()
 	out, err := s.find(req.Query)
 	switch {
@@ -71,10 +72,13 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 		return
 	case err != nil:
 		s.logf("search failed total=%dms: %v", time.Since(start).Milliseconds(), err)
+		s.searched(time.Since(start)) // the catch-up ran: a first search that built the index and then failed counts
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
-	s.logf("search total=%dms", time.Since(start).Milliseconds())
+	took := time.Since(start)
+	s.logf("search total=%dms", took.Milliseconds())
+	s.searched(took)
 	_, _ = io.WriteString(w, out) //nolint:errcheck // a caller gone has nothing to answer
 }
 

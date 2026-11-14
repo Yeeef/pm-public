@@ -174,6 +174,7 @@ type showData struct {
 	site     string
 	projects []*showProject
 	push     []string
+	search   string // pm show's line while the search index crosses its stage 4 trigger; "" while it does not
 	today    string
 	summary  *records.Summary
 	feedback *showFeedback // nil before the repo's pm feedback doc has an entry
@@ -338,6 +339,7 @@ func showDataOf(e *env, r *repo) (*showData, error) {
 	if data.push, err = pmsync.Flags(main, r.records, cfg.Remote); err != nil {
 		return nil, err
 	}
+	data.search = service.SearchWarning(main, service.StageFour)
 	data.today = store.Today()
 	summaries, err := records.ReadSummaries(r.records)
 	if err != nil {
@@ -387,8 +389,8 @@ func showFeedbackLine(f *showFeedback) string {
 	return "feedback: " + doc + `; when pm gets in your way, run pm feedback add [--project NAME] --text="…"`
 }
 
-// showText is the top level: push failures, tasks other live sessions hold, the site, the feedback doc, and one line
-// per project with each open owner request and undelivered reply.
+// showText is the top level: push failures, the search index past its stage 4 trigger, tasks other live sessions hold,
+// the site, the feedback doc, and one line per project with each open owner request and undelivered reply.
 func showText(d *showData) string {
 	var out []string
 	if len(d.push) > 0 {
@@ -396,6 +398,9 @@ func showText(d *showData) string {
 		for _, l := range d.push {
 			out = append(out, "  "+l)
 		}
+	}
+	if d.search != "" {
+		out = append(out, d.search)
 	}
 	me := currentSession()
 	var others []string
