@@ -16,6 +16,10 @@ set -euo pipefail
 [ $# -eq 2 ] || { echo "usage: push_public.sh main COMMIT | tag TAG" >&2; exit 2; }
 [ -n "${PM_PUBLIC_TOKEN:-}" ] || {
   echo "::error::secret PM_PUBLIC_TOKEN is not set: add Yeeef/pm-public's PAT as Yeeef/pm's Actions secret"; exit 1; }
+case $PM_PUBLIC_TOKEN in *[[:space:]]*)
+  echo "::error::secret PM_PUBLIC_TOKEN holds a space or line break, which git rejects in the push URL; re-set it to the token alone"
+  exit 1 ;;
+esac
 public="https://x-access-token:${PM_PUBLIC_TOKEN}@github.com/Yeeef/pm-public"
 
 case $1 in

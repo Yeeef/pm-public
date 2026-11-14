@@ -811,6 +811,9 @@ def test_push_public_pushes_main_and_tags_never_forced_and_judges_by_what_pm_pub
 
     r = p.push("main", second, PM_PUBLIC_TOKEN="")
     assert r.returncode == 1 and "secret PM_PUBLIC_TOKEN is not set" in r.stdout
+    for pasted in (" tok", "tok\n", "\ntok"):  # a token pasted with a space or line break makes git refuse the URL
+        r = p.push("main", second, PM_PUBLIC_TOKEN=pasted)
+        assert r.returncode == 1 and "holds a space or line break" in r.stdout, pasted
 
 
 def test_publish_creates_a_release_once_and_a_rerun_keeps_it_only_with_the_same_assets(tmp_path):
