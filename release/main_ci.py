@@ -2,8 +2,9 @@
 """Wait for main's CI on a commit, for the release workflow (release/README.md). Standard library only.
 
   main_ci.py SHA    exit 0 once every workflow run that a push of SHA started (gh run list --commit SHA --event push),
-                    the release workflow's own left out, completed and passed, and every workflow that runs on each
-                    push to main (.github/workflows, a push trigger on main without paths) has a run there; exit 1
+                    the release workflow's and the mirror's left out, completed and passed, and every workflow that
+                    runs on each push to main (.github/workflows, a push trigger on main without paths) has a run
+                    there; exit 1
                     at once when one failed or was cancelled, naming it, or when the deadline passes.
 
 A release ships what main holds at SHA, so it waits for the checks main runs on SHA itself, not only the ones its PR
@@ -19,7 +20,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = "pm release"  # this workflow, which waits here and is not judged
+# no checks of the commit: the release workflow, which waits here, and mirror.yml, whose push of the commit to
+# Yeeef/pm-public a newer push's run may replace (a cancelled run) and the release's publish job repeats
+NOT_CHECKS = {"pm release", "pm mirror"}
 PASSED = {"success", "skipped", "neutral"}
 DEADLINE = 45 * 60  # seconds; main's CI takes about 10 minutes
 POLL = 20  # seconds between reads of the runs
@@ -27,12 +30,12 @@ POLL = 20  # seconds between reads of the runs
 
 def push_workflows(root: Path) -> set[str]:
     """The names of the workflows that run on every push to main: a push trigger whose branches hold main, with no
-    paths filter. The release workflow is left out."""
+    paths filter. NOT_CHECKS are left out."""
     names = set()
     for f in sorted((root / ".github" / "workflows").glob("*.yml")):
         lines = f.read_text().splitlines()
         name = next((line[6:].strip() for line in lines if line.startswith("name: ")), None)
-        if "  push:" not in lines or name == RELEASE:
+        if "  push:" not in lines or name in NOT_CHECKS:
             continue
         i = lines.index("  push:") + 1
         block = []
@@ -51,7 +54,7 @@ def verdict(runs: list[dict], required: set[str]) -> tuple[list[str], list[str]]
     seen = set()
     for r in sorted(runs, key=lambda r: r.get("databaseId", 0)):
         name = r.get("workflowName")
-        if name == RELEASE:
+        if name in NOT_CHECKS:
             continue
         seen.add(name)
         if r.get("status") != "completed":

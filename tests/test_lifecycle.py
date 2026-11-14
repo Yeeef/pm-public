@@ -217,7 +217,7 @@ def test_init_and_upgrade_keep_what_is_not_pms(existing: Path, tmp_path: Path):
                               capture_output=True, text=True, check=False)
     assert launched("0.2.0", "show").returncode == 1, "every other command refuses the old pin"
     res = launched("9.9.9", "upgrade", "--to", "9.9.9")
-    latest = "curl -fsSL https://github.com/Yeeef/pm/releases/latest/download/install.sh | sh"
+    latest = "curl -fsSL https://github.com/Yeeef/pm-public/releases/latest/download/install.sh | sh"
     assert res.returncode == 1 and res.stderr.endswith(  # the launcher's install, never an old pm in its place
         f'which launches pm 9.9.9: install the latest with {latest}\n'), res.stderr
     head = git(existing, "rev-parse", "HEAD")

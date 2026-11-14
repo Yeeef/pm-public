@@ -27,6 +27,7 @@ permissions:
 
 jobs:
   go:
+    if: github.repository == 'Yeeef/pm'
     name: ${{ matrix.lint }}
     strategy:
       fail-fast: false
@@ -76,6 +77,7 @@ jobs:
         if: steps.changes.outputs.go == 'true'
         run: make ${{ matrix.lint }}
   ruff:
+    if: github.repository == 'Yeeef/pm'
     name: lint-py
     runs-on: ubuntu-latest
     timeout-minutes: 10

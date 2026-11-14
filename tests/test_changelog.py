@@ -19,6 +19,7 @@ changelog = sys.modules["changelog"] = importlib.util.module_from_spec(spec)  # 
 spec.loader.exec_module(changelog)
 
 REPO = "https://github.com/Yeeef/pm"
+PUBLIC = "https://github.com/Yeeef/pm-public"
 
 GUIDE = "### Upgrade guide\n\n1. Install it.\n2. Run `pm upgrade\n   --to X`.\n"
 RELEASE_2 = """## [0.2.1] - 2026-10-09
@@ -59,7 +60,7 @@ def entry_refused(name: str, t: str) -> str:
 
 def guide(version: str) -> str:
     return (f"### Upgrade guide\n\n1. On each machine, install the release: "
-            f"`curl -fsSL {REPO}/releases/download/pm-v{version}/install.sh | sh`.\n"
+            f"`curl -fsSL {PUBLIC}/releases/download/pm-v{version}/install.sh | sh`.\n"
             f"2. In the repo, run `pm upgrade --to {version}`, then commit what it changes and merge it, as an "
             "ordinary PR.")
 

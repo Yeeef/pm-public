@@ -1,18 +1,18 @@
 #!/bin/sh
-# Install Go pm on this machine: curl -fsSL https://github.com/Yeeef/pm/releases/download/pm-v<X>/install.sh | sh
+# Install Go pm on this machine: curl -fsSL https://github.com/Yeeef/pm-public/releases/download/pm-v<X>/install.sh | sh
 #
 # Each release serves its own copy, with its version filled in where @VERSION@ stands (the release workflow does it).
 # It picks the release tarball for `uname -s`/`uname -m`, downloads it and the release's SHA256SUMS, checks the
 # tarball's sha256, and installs its pm to ${PM_BIN_DIR:-$HOME/.local/bin}/pm by renaming a temp file, so a pm
-# running there is never seen half-written. Any failure stops it with nothing installed. Yeeef/pm is public, so it
-# downloads with no token from <url>/pm-v<X>/<asset> (url: $PM_RELEASE_URL, a mirror or tests, else GitHub's release
-# downloads). When that fails, and curl and a token are at hand, from $GH_TOKEN, else from `gh auth token`, it
-# downloads again through the GitHub API ($PM_RELEASE_API replaces its URL, for tests), as a private copy of the repo
-# needs; the token goes to the API alone, never to the storage host an asset redirects to.
+# running there is never seen half-written. Any failure stops it with nothing installed. Yeeef/pm-public is public,
+# so it downloads with no token from <url>/pm-v<X>/<asset> (url: $PM_RELEASE_URL, a mirror or tests, else its GitHub
+# release downloads). When that fails, and curl and a token are at hand, from $GH_TOKEN, else from `gh auth token`, it
+# downloads again through the GitHub API ($PM_RELEASE_API replaces its URL, for tests) from Yeeef/pm, the private repo
+# pm is released in, which alone holds the releases from before pm-public; the token goes to the API alone, never to the storage host an asset redirects to.
 set -eu
 
 version='@VERSION@'
-base=${PM_RELEASE_URL:-https://github.com/Yeeef/pm/releases/download}
+base=${PM_RELEASE_URL:-https://github.com/Yeeef/pm-public/releases/download}
 api=${PM_RELEASE_API:-https://api.github.com/repos/Yeeef/pm}
 bindir=${PM_BIN_DIR:-$HOME/.local/bin}
 

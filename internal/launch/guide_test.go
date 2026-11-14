@@ -108,7 +108,7 @@ func TestGuidesWithNoEntryFilesGiveTheTwoSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "pm 0.5.0:\n1. On each machine, install the release:\n" +
-		"   `curl -fsSL https://github.com/Yeeef/pm/releases/download/pm-v0.5.0/install.sh | sh`.\n" +
+		"   `curl -fsSL https://github.com/Yeeef/pm-public/releases/download/pm-v0.5.0/install.sh | sh`.\n" +
 		"2. In the repo, run `pm upgrade --to 0.5.0`, then commit what it changes and merge it, as an ordinary PR.\n\n"
 	if _, body, _ := strings.Cut(got, "\n\n"); body != want {
 		t.Fatalf("Guides =\n%s\nwant\n%s", body, want)

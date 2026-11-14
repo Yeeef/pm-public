@@ -26,7 +26,7 @@ it covers.
 | `internal/config`, `buildinfo`, `proc`, `textwrap` | `.pm/config.toml`; the build's version; subprocesses and GitHub through gh; Python's `textwrap.fill` |
 | `tests/` | The harness: `conftest.py` (fixtures, seeds, the integration guard), the fakes, the live evals |
 | `release/`, `install.sh`, `CHANGELOG.md`, `changelog.d/` | The release build and tools (`release/README.md`); released notes; unreleased entry files |
-| `.github/workflows/`, `.github/scripts/` | CI on every PR and push to main, the release, the website deploy; their helpers |
+| `.github/workflows/`, `.github/scripts/` | CI on every PR and push to main, the release, the mirror to the public Yeeef/pm-public (`release/README.md`), the website deploy; their helpers |
 | `website/` | pm's public website, one static page; not shipped |
 
 pm tracks its own development with the release `.pm/config.toml` pins: its projects' sprints, tasks and needs in the

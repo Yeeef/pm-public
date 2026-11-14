@@ -1,0 +1,43 @@
+# Yeeef/pm is private: pm's development, its CI, records and releases. Yeeef/pm-public is public and holds what a user
+# reads: main, the pm-v* tags, the releases and the website (release/README.md). On each push to main here, and each
+# pm-v* tag pushed by hand, this pushes the pushed commit or tag there with .github/scripts/push_public.sh, never
+# forced: a main already past the commit is done, a tag that names another object fails hard. A push made with
+# GITHUB_TOKEN starts no workflow, so the release commit and tag that pm-release.yml's tag job pushes reach pm-public
+# from its publish job instead. The push to pm-public's main starts website.yml there, the one workflow that runs in
+# pm-public; every other job runs only in Yeeef/pm (tests/test_ci.py checks each job's guard). main_ci.py does not
+# wait for this workflow: it checks nothing of the commit.
+name: pm mirror
+
+on:
+  push:
+    branches: [main]
+    tags: ["pm-v*"]
+
+permissions:
+  contents: read
+
+# one run at a time for each ref; a pending run that a newer push replaces loses nothing, the newer commit holding it
+concurrency:
+  group: pm-mirror-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: github.repository == 'Yeeef/pm'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main  # push_public.sh as main has it, also for a tag on a commit older than the script
+          fetch-depth: 0  # every commit and tag, whatever pm-public lacks
+          persist-credentials: false  # GITHUB_TOKEN's header would replace the token in pm-public's URL
+      - name: Push the commit, or the tag, to Yeeef/pm-public, never forced
+        env:
+          PM_PUBLIC_TOKEN: ${{ secrets.PM_PUBLIC_TOKEN }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            .github/scripts/push_public.sh tag "$GITHUB_REF_NAME"
+          else
+            .github/scripts/push_public.sh main "$GITHUB_SHA"
+          fi

@@ -23,7 +23,8 @@ const (
 	Rel   = ".pm/config.toml"
 	Store = ".pm/store/records" // the records store, under the main checkout
 	Run   = ".pm/run"           // runtime state in the main checkout, never committed
-	Repo  = "https://github.com/Yeeef/pm"
+	// Repo is pm's public repo: its main, tags and releases. Yeeef/pm, private, is where pm is developed.
+	Repo = "https://github.com/Yeeef/pm-public"
 )
 
 // keys are the config's keys and the Python type each must have, in KEYS order.

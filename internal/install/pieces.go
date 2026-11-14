@@ -129,7 +129,7 @@ const README = "# pm\n" +
 	"them as a site.\n" +
 	"\n" +
 	"- Install the pinned version (`version` in `config.toml`):\n" +
-	"  `curl -fsSL https://github.com/Yeeef/pm/releases/download/pm-v<version>/install.sh | sh`, then run `pm init`\n" +
+	"  `curl -fsSL https://github.com/Yeeef/pm-public/releases/download/pm-v<version>/install.sh | sh`, then run `pm init`\n" +
 	"  in each clone.\n" +
 	"- The work store is a Dolt database each clone keeps at `.pm/store/work`; pm syncs it through the remote's\n" +
 	"  `refs/pm/work`.\n" +

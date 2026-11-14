@@ -1,9 +1,9 @@
 # pm built on both release targets as the release builds it (cgo, native runners), the gofmt check, go vet and the Go
 # tests (make test-go), split into parallel jobs. On every pull request and push to main, Linux (job test): the build
 # (pm, the page renderer and pm-before), gofmt, vet and every package's tests but internal/work's; internal/work's
-# tests, the longest, in processes at once (make go-test-work); the race tests. Once a day on main, and on demand
+# tests, the longest, in processes at once (make go-test-work); the race tests. Once a week on main, and on demand
 # (workflow_dispatch), macOS (job macos), every test, as the owner asked: macOS runners are CI's slowest and scarcest
-# (GitHub runs at most 5 macOS jobs at once across all of the repo's runs; Linux takes 20). The daily run does not
+# (GitHub runs at most 5 macOS jobs at once across all of the repo's runs; Linux takes 20). The weekly run does not
 # repeat Linux, which ran on the push. Two macOS jobs: pm's build beside every package's tests but internal/work's,
 # then internal/work's; the race tests. macOS runs RACE_TESTS only under -race. gofmt and vet read the same files on
 # both targets (no Go file is OS-specific), and the renderer and pm-before serve only the harness, which runs on
@@ -14,19 +14,19 @@
 #
 # A pull request whose changed files no Go job reads (.github/scripts/go_changes.py: docs, the harness's and the
 # release tools' Python) skips each job's steps after the check, so every job still reports, as merge_ready.py
-# requires of a workflow that runs on every PR, and passes. A push to main, or a daily run, runs everything.
+# requires of a workflow that runs on every PR, and passes. A push to main, or a weekly run, runs everything.
 # A pull request that the Go jobs read runs only the test packages its changes can affect: go_changes.py select reads
 # the import graph from go list -deps -test and each package's non-Go inputs (embeds, testdata, files its Go code
 # names), writes the packages to .go/selected, and the suite's make targets take that file as SELECTED; a changed file
 # it cannot place selects every package. A target with no package selected (internal/work's, when the PR changes
 # nothing its tests link or read) says so and passes. The build, gofmt and vet run whole.
 #
-# The Go caches (GOMODCACHE and GOCACHE) are saved by each run on main (Linux's by each push, macOS's by each daily
+# The Go caches (GOMODCACHE and GOCACHE) are saved by each run on main (Linux's by each push, macOS's by each weekly
 # run), one per target, Go version, kind (build, race) and go.sum, and a pull request restores main's latest, so a PR
 # compiles only what it changed. A run that finds none for its go.sum (a dependency change, a new Go version, an
 # evicted cache) restores the latest of its kind and saves its own, so the PR's next push is warm. A run whose tests
 # fail saves too: what it compiled is as good as a passing run's, and a failed push to main would otherwise leave every
-# PR cold until the next green one. A run that restores its own key (a daily run on a commit already saved, a re-run)
+# PR cold until the next green one. A run that restores its own key (a weekly run on a commit already saved, a re-run)
 # neither trims nor saves: the key exists. A run that saves trims the restored build cache to what it used first
 # (.github/scripts/go_cache_trim.py), so the cache, and each restore of it, does not grow with every save. The module
 # cache is saved without its downloaded zips: a build reads only the unpacked modules beside them, and the zips,
@@ -41,11 +41,11 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "41 6 * * *"
+    - cron: "41 6 * * 1"
   workflow_dispatch:
 
 concurrency:
-  # by event too: a push to main must not cancel the daily run queued behind it, nor the daily run a push
+  # by event too: a push to main must not cancel the weekly run queued behind it, nor the weekly run a push
   group: pm-go-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -54,7 +54,7 @@ permissions:
 
 jobs:
   test:
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    if: github.repository == 'Yeeef/pm' && (github.event_name == 'pull_request' || github.event_name == 'push')
     name: ${{ matrix.suite }} (${{ matrix.target }})
     strategy:
       fail-fast: false
@@ -148,7 +148,7 @@ jobs:
           key: ${{ steps.restore.outputs.cache-primary-key }}
 
   macos:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.repository == 'Yeeef/pm' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     name: ${{ matrix.suite }} (${{ matrix.target }})
     strategy:
       fail-fast: false

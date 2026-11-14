@@ -29,7 +29,8 @@ import textwrap
 from dataclasses import dataclass, field
 from pathlib import Path
 
-REPO = "https://github.com/Yeeef/pm"
+REPO = "https://github.com/Yeeef/pm"  # the link references; CHANGELOG.md's own history names this repo
+PUBLIC = "https://github.com/Yeeef/pm-public"  # where users download a release (config.Repo in Go)
 ROOT = Path(__file__).resolve().parents[1]
 CHANGELOG = ROOT / "CHANGELOG.md"
 ENTRIES = "changelog.d"  # one file per unreleased change, relative to ROOT
@@ -282,7 +283,7 @@ def assemble(version: str, entries: list[Section], date: str = "", summary: tupl
     section = Section(version, 0, date=date, summary=list(summary or wrap(entries_summary(entries))))
     section.categories[GUIDE] = [(0, line) for line in (
         "1. On each machine, install the release:",
-        f"   `curl -fsSL {REPO}/releases/download/pm-v{version}/install.sh | sh`.",
+        f"   `curl -fsSL {PUBLIC}/releases/download/pm-v{version}/install.sh | sh`.",
         f"2. In the repo, run `pm upgrade --to {version}`, then commit what it changes and merge it, as an ordinary "
         "PR.")]
     step = 2

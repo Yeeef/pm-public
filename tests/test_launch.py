@@ -25,7 +25,7 @@ import pytest
 
 from conftest import VERSION, write_config
 
-REPO = "https://github.com/Yeeef/pm"
+REPO = "https://github.com/Yeeef/pm-public"
 
 FAKE_UV = '''#!{py}
 import json, os, sys

@@ -189,7 +189,7 @@ go-test-race-work:
 	  python3 .github/scripts/go_shards.py --shards $(WORK_SHARDS) --run '$(RACE_TESTS)' .go/work-race.test internal/work $(WORK_SECONDS); \
 	else echo '$@: internal/work is not selected'; fi
 
-# macOS (pm-go.yml's daily job macos): every test, RACE_TESTS only under -race (go-test-race), as the owner decided:
+# macOS (pm-go.yml's weekly job macos): every test, RACE_TESTS only under -race (go-test-race), as the owner decided:
 # they are half of internal/work's CPU on the 3-core runner.
 go-test-work-macos:
 	$(MAKE) go-test-work WORK_SKIP='$(RACE_TESTS)'

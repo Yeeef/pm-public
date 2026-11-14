@@ -1,6 +1,7 @@
 # Re-render an existing Go release's notes from main's CHANGELOG.md (release/README.md): how a backfilled or
-# corrected section reaches a published release. It edits the release's notes alone; the tag and the assets stay as
-# they are, as they always must. Run it with: gh workflow run pm-release-notes.yml -f version=<X>
+# corrected section reaches a published release. It edits the release's notes alone, on Yeeef/pm and then on
+# Yeeef/pm-public (with the secret PM_PUBLIC_TOKEN), where a release older than pm-public has none to edit; the tag and
+# the assets stay as they are, as they always must. Run it with: gh workflow run pm-release-notes.yml -f version=<X>
 name: pm release notes
 
 on:
@@ -15,6 +16,7 @@ permissions:
 
 jobs:
   notes:
+    if: github.repository == 'Yeeef/pm'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -31,6 +33,22 @@ jobs:
           tag="pm-v$X"
           python3 release/changelog.py check
           python3 release/changelog.py notes "$X" > notes.md
-          gh release view "$tag" --json tagName --jq .tagName
-          gh release edit "$tag" --notes-file notes.md
+          gh release view "$tag" --repo Yeeef/pm --json tagName --jq .tagName
+          gh release edit "$tag" --repo Yeeef/pm --notes-file notes.md
           { echo "### $tag notes"; echo; cat notes.md; } >> "$GITHUB_STEP_SUMMARY"
+      - name: The same notes on Yeeef/pm-public's release, if it has one
+        env:
+          GH_TOKEN: ${{ secrets.PM_PUBLIC_TOKEN }}
+        run: |
+          tag="pm-v$X"
+          if ! out=$(gh release view "$tag" --repo Yeeef/pm-public --json tagName --jq .tagName 2>&1); then
+            case $out in
+              *"release not found"*)
+                echo "Yeeef/pm-public has no release $tag (an older release than pm-public): nothing to edit there" |
+                  tee -a "$GITHUB_STEP_SUMMARY"
+                exit 0 ;;
+              *) echo "$out" >&2; exit 1 ;;
+            esac
+          fi
+          gh release edit "$tag" --repo Yeeef/pm-public --notes-file notes.md
+          echo "edited Yeeef/pm-public's $tag notes too" >> "$GITHUB_STEP_SUMMARY"

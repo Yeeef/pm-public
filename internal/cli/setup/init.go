@@ -29,7 +29,7 @@ import (
 // the clone's setup are internal/install's.
 
 // latest is how to install the newest Go pm release, whose launcher launches any pin: its install.sh (install.sh).
-const latest = `curl -fsSL https://github.com/Yeeef/pm/releases/latest/download/install.sh | sh`
+const latest = `curl -fsSL https://github.com/Yeeef/pm-public/releases/latest/download/install.sh | sh`
 
 func isFile(p string) bool {
 	st, err := os.Stat(p)

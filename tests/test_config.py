@@ -42,7 +42,7 @@ def test_every_config_key_is_named_in_some_commands_help(repo):
         assert res.returncode == 1 and res.stdout == "", args
         assert res.stderr == (
             f"error: this repo pins pm 9.9.9 in {path.resolve()}, but pm {VERSION} is running, launched for that "
-            f"pin: release tag pm-v9.9.9 at https://github.com/Yeeef/pm builds pm {VERSION}; fix the tag, "
+            f"pin: release tag pm-v9.9.9 at https://github.com/Yeeef/pm-public builds pm {VERSION}; fix the tag, "
             f"or move the pin to {VERSION} with pm upgrade --to {VERSION}\n"), args
 
 

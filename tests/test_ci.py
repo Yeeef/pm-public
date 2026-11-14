@@ -2,10 +2,12 @@
 pull_request path lists equal, naming what can alter the release build), the Go test job's package list (make
 go-test-but-work failing when go list fails) and go_shards.py's shards, go_changes.py's skip of the Go jobs' work on a
 PR no Go job reads (each job still running on every PR) and its selection of the test packages a PR's changes can
-affect, which the go test targets take as SELECTED, pm-go.yml's macOS jobs running once a day and not on a PR, every
+affect, which the go test targets take as SELECTED, pm-go.yml's macOS jobs running once a week and not on a PR, every
 restore of pm-go.yml's Go caches, the parity eval's scenario count, and the release on a push to main (its jobs, their
-tokens, main_ci.py, and the scripts of its plan and tag steps, run against a local bare origin and a fake gh). The
-expected results come from what each job is for, on fake tools built here."""
+tokens, main_ci.py, and the scripts of its plan and tag steps, run against a local bare origin and a fake gh), every
+job's guard naming the repo it runs in, and the mirror to Yeeef/pm-public (mirror.yml, push_public.sh against a bare
+origin, the publish job's release/publish.sh against a fake gh). The expected results come from what each job is
+for, on fake tools built here."""
 
 from __future__ import annotations
 
@@ -434,19 +436,53 @@ def test_a_go_job_skips_its_steps_after_the_change_check_and_still_runs_on_every
     assert "go" in gated and ("suite" in gated) == (workflow == "pm-go.yml")
 
 
-def test_pm_go_runs_linux_on_every_pr_and_push_and_macos_once_a_day():
-    """The owner asked for the macOS jobs once a day, not on every PR and push: job macos runs only on the schedule and
+def test_pm_go_runs_linux_on_every_pr_and_push_and_macos_once_a_week():
+    """The owner asked for the macOS jobs once a week, not on every PR and push: job macos runs only on the schedule and
     on demand, every test (no PR subset), and job test, Linux's, only on a PR or a push; both run the same steps."""
     path = PM_DIR / ".github/workflows/pm-go.yml"
     text = path.read_text()
-    assert re.search(r'^  schedule:\n    - cron: "\d+ \d+ \* \* \*"\n  workflow_dispatch:\n', text, re.M)
+    assert re.search(r'^  schedule:\n    - cron: "\d+ \d+ \* \* [0-6]"\n  workflow_dispatch:\n', text, re.M)
     js = jobs(path)
     assert set(js) == {"test", "macos"}
-    assert "    if: github.event_name == 'pull_request' || github.event_name == 'push'\n" in js["test"]
-    assert "    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'\n" in js["macos"]
+    assert ("    if: github.repository == 'Yeeef/pm' && (github.event_name == 'pull_request' || "
+            "github.event_name == 'push')\n") in js["test"]
+    assert ("    if: github.repository == 'Yeeef/pm' && (github.event_name == 'schedule' || "
+            "github.event_name == 'workflow_dispatch')\n") in js["macos"]
     assert "macos-" not in js["test"] and "ubuntu-" not in js["macos"]
     assert "    steps: &steps\n" in js["test"] and js["macos"].endswith("    steps: *steps\n")
     assert "pr_run" not in text
+
+
+def job_if(body: str) -> str | None:
+    """A job's own `if:` expression, a folded `>-` one joined into one line; None when the job has none."""
+    m = re.search(r"^    if: (.*)\n((?:      .*\n)*)", body, re.M)
+    if not m:
+        return None
+    return " ".join(line.strip() for line in m[2].splitlines()) if m[1] == ">-" else m[1]
+
+
+def test_every_job_runs_only_in_the_repo_it_is_for():
+    """Yeeef/pm, private, develops pm and runs all of CI; mirror.yml pushes its main and tags to Yeeef/pm-public,
+    which holds the same workflow files and must run none of them but website.yml, its Pages. So every job of every
+    workflow but website.yml runs only in Yeeef/pm, and website.yml's only in Yeeef/pm-public: the guard alone, or
+    first and joined with && to the job's own condition in parentheses."""
+    workflows = sorted((PM_DIR / ".github/workflows").glob("*.yml"))
+    assert {"mirror.yml", "website.yml"} <= {w.name for w in workflows}
+    for workflow in workflows:
+        repo = "Yeeef/pm-public" if workflow.name == "website.yml" else "Yeeef/pm"
+        guard = f"github.repository == '{repo}'"
+        for name, body in jobs(workflow).items():
+            cond = job_if(body)
+            assert cond is not None, (workflow.name, name)
+            if cond == guard:
+                continue
+            rest = cond.removeprefix(f"{guard} && (")
+            assert rest != cond and rest.endswith(")"), (workflow.name, name, cond)
+            depth = 0  # the parenthesis opened after && closes only at the end
+            for ch in rest[:-1]:
+                depth += {"(": 1, ")": -1}.get(ch, 0)
+                assert depth >= 0, (workflow.name, name, cond)
+            assert depth == 0, (workflow.name, name, cond)
 
 
 def test_every_restore_of_pm_go_s_caches_names_the_key_pm_go_saves():
@@ -471,6 +507,15 @@ def jobs(workflow: Path) -> dict[str, str]:
     return dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", text, re.M | re.S))
 
 
+def steps_in(job: str) -> list[str]:
+    """Each step's text in a job's text, in order."""
+    return re.findall(r"^      - .*?(?=^      - |\Z)", job, re.M | re.S)
+
+
+def steps_by_id(job: str) -> dict[str, str]:
+    """A job's steps that have an id, by it."""
+    return {m[1]: s for s in steps_in(job) if (m := re.search(r"^        id: (\S+)", s, re.M))}
+
 def step_script(workflow: Path, step_id: str) -> str:
     """The `run: |` script of the step with that id, dedented."""
     lines = workflow.read_text().splitlines()
@@ -485,9 +530,11 @@ def step_script(workflow: Path, step_id: str) -> str:
 
 
 def test_the_release_runs_on_a_push_to_main_one_run_at_a_time_and_only_its_tag_and_publish_jobs_write():
-    """A push to main releases with GITHUB_TOKEN alone: a tag it pushes starts no workflow, so the same run builds,
-    tags and publishes; no run is cut short, so a pushed commit never lacks its tag; only the two jobs that push and
-    publish may write."""
+    """A push to main releases with GITHUB_TOKEN on Yeeef/pm: a tag it pushes starts no workflow, so the same run
+    builds, tags and publishes; no run is cut short, so a pushed commit never lacks its tag; only the two jobs that push
+    and publish may write there. The publish job then pushes the release commit and tag to Yeeef/pm-public, which no
+    GITHUB_TOKEN push reaches through mirror.yml, and publishes the same release there from the same files: those two
+    steps alone hold the secret PM_PUBLIC_TOKEN."""
     text = RELEASE_YML.read_text()
     assert re.search(r"^on:\n  push:\n    branches: \[main\]\n    tags: \[\"pm-v\*\"\]\n", text, re.M)
     assert re.search(r"^permissions:\n  contents: read\n", text, re.M)
@@ -505,7 +552,19 @@ def test_the_release_runs_on_a_push_to_main_one_run_at_a_time_and_only_its_tag_a
     assert "release/main_ci.py \"$GITHUB_SHA\"" in j["version"] and "release/changelog.py plan" in j["version"]
     assert 'git push --atomic origin HEAD:refs/heads/main "refs/tags/pm-v$X"' in j["tag"]
     assert "github.ref_type == 'branch'" in j["tag"]
-    assert "secrets." not in text
+    publish = steps_by_id(j["publish"])
+    assert list(publish)[-3:] == ["release", "public-push", "public-release"]  # Yeeef/pm's release first
+    assert "release/publish.sh Yeeef/pm\n" in publish["release"] and "GH_TOKEN" not in publish["release"]
+    assert "GH_TOKEN: ${{ github.token }}" in j["publish"]  # the job's, for Yeeef/pm
+    assert '.github/scripts/push_public.sh main "refs/tags/$TAG"' in publish["public-push"]
+    assert '.github/scripts/push_public.sh tag "$TAG"' in publish["public-push"]
+    assert "PM_PUBLIC_TOKEN: ${{ secrets.PM_PUBLIC_TOKEN }}" in publish["public-push"]
+    assert "GH_TOKEN: ${{ secrets.PM_PUBLIC_TOKEN }}" in publish["public-release"]
+    assert "release/publish.sh Yeeef/pm-public" in publish["public-release"]
+    assert "persist-credentials: false" in j["publish"] and "fetch-depth: 0" in j["publish"]
+    secret_steps = [s for body in j.values() for s in steps_in(body) if "secrets." in s]
+    assert secret_steps == [publish["public-push"], publish["public-release"]]
+    assert re.findall(r"secrets\.\w+", text) == ["secrets.PM_PUBLIC_TOKEN"] * 2
 
 
 def test_main_ci_waits_for_every_push_workflow_and_fails_on_any_that_did_not_pass():
@@ -516,6 +575,9 @@ def test_main_ci_waits_for_every_push_workflow_and_fails_on_any_that_did_not_pas
           {"databaseId": 3, "workflowName": "pm release", "status": "in_progress", "conclusion": ""}]
     assert main_ci.verdict(ok, required) == ([], [])
     assert main_ci.verdict(ok[:1], required) == ([], ["pm tests has no run yet"])
+    # mirror.yml checks nothing of the commit, and a newer push's run may replace a pending one: never waited on
+    mirrored = [*ok, {"databaseId": 6, "workflowName": "pm mirror", "status": "completed", "conclusion": "cancelled"}]
+    assert main_ci.verdict(mirrored, required) == ([], [])
     going = [*ok, {"databaseId": 4, "workflowName": "pm release build", "status": "queued", "conclusion": ""}]
     assert main_ci.verdict(going, required) == ([], ["pm release build is queued"])
     failed, _ = main_ci.verdict([*ok, {"databaseId": 5, "workflowName": "pm lint", "status": "completed",
@@ -525,7 +587,8 @@ def test_main_ci_waits_for_every_push_workflow_and_fails_on_any_that_did_not_pas
 
 class Origin:
     """A clone of pm's release files on a local bare origin, at a release tag, with a fake gh: `gh release view` passes
-    unless the tag is in $UNPUBLISHED, and `gh run list` prints $FAKE_RUNS."""
+    unless the tag is in $UNPUBLISHED (Yeeef/pm, the repo's own) or, with --repo Yeeef/pm-public, in
+    $UNPUBLISHED_PUBLIC, and `gh run list` prints $FAKE_RUNS."""
 
     def __init__(self, tmp: Path):
         self.tmp, self.dir = tmp, tmp / "clone"
@@ -533,7 +596,13 @@ class Origin:
         bin_dir.mkdir()
         (bin_dir / "gh").write_text("""#!/bin/sh
 case "$1 $2" in
-  "release view") case " $UNPUBLISHED " in *" $3 "*) echo "release not found" >&2; exit 1 ;; esac ;;
+  "release view")
+    case "$4 ${5:-}" in
+      "--repo Yeeef/pm-public") unpublished=$UNPUBLISHED_PUBLIC ;;
+      --repo*) echo "fake gh: $*" >&2; exit 2 ;;
+      *) unpublished=$UNPUBLISHED ;;
+    esac
+    case " $unpublished " in *" $3 "*) echo "release not found" >&2; exit 1 ;; esac ;;
   "run list") cat "$FAKE_RUNS" ;;
   *) echo "fake gh: $*" >&2; exit 2 ;;
 esac
@@ -541,7 +610,7 @@ esac
         (bin_dir / "gh").chmod(0o755)
         self.runs = tmp / "runs.json"
         self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_RUNS": str(self.runs),
-                    "UNPUBLISHED": "", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                    "UNPUBLISHED": "", "UNPUBLISHED_PUBLIC": "", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
                     "GIT_COMMITTER_EMAIL": "t@t"}
         self.dir.mkdir()
         for path in ("CHANGELOG.md", "changelog.d/README.md", "install.sh", "release/changelog.py",
@@ -624,6 +693,15 @@ def test_a_push_to_main_releases_only_what_the_plan_says_once_main_s_ci_passed(t
     r, out = o.step("plan", o.git("rev-parse", "HEAD^"))  # main moved past the pushed commit
     assert r.returncode == 0 and out == {"release": "false"}
 
+    # from 0.16.6 on, the last release must be on Yeeef/pm-public too; before it, on Yeeef/pm alone
+    if [int(p) for p in o.last.split(".")] < [0, 16, 6]:
+        _, out = o.step("plan", sha, UNPUBLISHED_PUBLIC=f"pm-v{o.last}")
+        assert out.get("release") == "true"
+    o.git("tag", "pm-v99.0.0")
+    r, _ = o.step("plan", sha, UNPUBLISHED_PUBLIC="pm-v99.0.0")
+    assert r.returncode == 1 and "tag pm-v99.0.0 has no GitHub release on Yeeef/pm-public" in r.stdout, r.stderr
+    assert "gh run rerun <run id> --failed" in r.stdout
+
 
 @pytest.mark.integration  # a bare origin
 def test_the_tag_step_pushes_the_release_commit_and_tag_together_or_neither_when_main_moved(tmp_path):
@@ -650,3 +728,150 @@ def test_the_tag_step_pushes_the_release_commit_and_tag_together_or_neither_when
     assert r.returncode == 0 and out == {"pushed": "false"}, r.stderr
     assert not o.git("ls-remote", "origin", "refs/tags/pm-v9.9.10")
     assert "main moved past" in (tmp_path / "summary").read_text()
+
+
+
+MIRROR_YML = PM_DIR / ".github/workflows/mirror.yml"
+PUSH_PUBLIC = PM_DIR / ".github/scripts/push_public.sh"
+PUBLIC_URL = "https://x-access-token:tok@github.com/Yeeef/pm-public"
+
+
+def test_the_mirror_pushes_each_push_to_main_and_each_tag_to_pm_public_with_its_token():
+    """mirror.yml: on every push to main and pm-v* tag, one run per ref at a time, none cut short; a full clone of main
+    whose git keeps no GITHUB_TOKEN header (it would replace the token in pm-public's URL); push_public.sh with the PAT,
+    the tag for a tag, the pushed commit otherwise; main_ci.py never waits for it."""
+    text = MIRROR_YML.read_text()
+    assert re.search(r"^name: pm mirror\n", text, re.M)
+    assert re.search(r"^on:\n  push:\n    branches: \[main\]\n    tags: \[\"pm-v\*\"\]\n\n", text, re.M)
+    assert re.search(r"^permissions:\n  contents: read\n", text, re.M)
+    assert re.search(r"^concurrency:\n  group: pm-mirror-\$\{\{ github.ref \}\}\n  cancel-in-progress: false\n",
+                     text, re.M)
+    (body,) = jobs(MIRROR_YML).values()
+    for line in ("ref: main", "fetch-depth: 0", "persist-credentials: false",
+                 "PM_PUBLIC_TOKEN: ${{ secrets.PM_PUBLIC_TOKEN }}",
+                 '.github/scripts/push_public.sh tag "$GITHUB_REF_NAME"',
+                 '.github/scripts/push_public.sh main "$GITHUB_SHA"'):
+        assert line in body, line
+    assert "pm mirror" not in main_ci.push_workflows(PM_DIR)
+
+
+class Public:
+    """A clone with a bare origin standing in for Yeeef/pm-public: git sends pm-public's token URL to it."""
+
+    def __init__(self, tmp: Path):
+        self.bare, self.dir = tmp / "public.git", tmp / "clone"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.bare)], check=True)
+        self.env = {**os.environ, "PM_PUBLIC_TOKEN": "tok", "GIT_CONFIG_COUNT": "1",
+                    "GIT_CONFIG_KEY_0": f"url.{self.bare}.insteadOf", "GIT_CONFIG_VALUE_0": PUBLIC_URL,
+                    "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                    "GIT_COMMITTER_EMAIL": "t@t"}
+        self.dir.mkdir()
+        self.git("init", "-q", "-b", "main")
+
+    def git(self, *args: str, cwd: Path | None = None) -> str:
+        return subprocess.run(["git", *args], cwd=cwd or self.dir, env=self.env, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def commit(self, message: str) -> str:
+        self.git("commit", "-q", "--allow-empty", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def push(self, *args: str, **env: str) -> subprocess.CompletedProcess:
+        return subprocess.run([str(PUSH_PUBLIC), *args], cwd=self.dir, env={**self.env, **env}, capture_output=True,
+                              text=True, check=False)
+
+    def ref(self, name: str) -> str:
+        return self.git("rev-parse", name, cwd=self.bare)
+
+
+@pytest.mark.integration  # a bare origin
+def test_push_public_pushes_main_and_tags_never_forced_and_judges_by_what_pm_public_holds(tmp_path):
+    p = Public(tmp_path)
+    first = p.commit("first")
+    second = p.commit("second")
+    assert p.push("main", second).returncode == 0 and p.ref("main") == second
+    r = p.push("main", first)  # an older run: rejected as non-fast-forward, and pm-public's main holds it
+    assert r.returncode == 0 and p.ref("main") == second, r.stderr
+    assert p.push("main", second).returncode == 0  # a re-run
+
+    p.git("checkout", "-q", "--orphan", "other")
+    stray = p.commit("not on main")
+    r = p.push("main", stray)  # pm-public's main does not contain it, and no force makes it
+    assert r.returncode == 1 and "does not contain" in r.stdout and p.ref("main") == second
+
+    p.git("tag", "pm-v9.9.9", first)
+    assert p.push("tag", "pm-v9.9.9").returncode == 0 and p.ref("pm-v9.9.9") == first
+    assert p.push("tag", "pm-v9.9.9").returncode == 0  # a re-run
+    p.git("tag", "-a", "-m", "annotated", "pm-v9.9.10", second)
+    assert p.push("tag", "pm-v9.9.10").returncode == 0
+    assert p.ref("refs/tags/pm-v9.9.10") == p.git("rev-parse", "refs/tags/pm-v9.9.10")  # the tag object itself
+    p.git("tag", "-f", "pm-v9.9.9", second)  # a moved tag fails hard and moves nothing
+    r = p.push("tag", "pm-v9.9.9")
+    assert r.returncode == 1 and "a release tag never moves" in r.stdout and p.ref("pm-v9.9.9") == first
+
+    r = p.push("main", second, PM_PUBLIC_TOKEN="")
+    assert r.returncode == 1 and "secret PM_PUBLIC_TOKEN is not set" in r.stdout
+
+
+def test_publish_creates_a_release_once_and_a_rerun_keeps_it_only_with_the_same_assets(tmp_path):
+    """release/publish.sh, as the publish job runs it for each repo: gh (a fake keeping releases under $GH_STATE, by
+    --repo) creates the release with the four assets and the notes; a re-run finds it and passes only when its assets
+    are these, byte for byte."""
+    bin_dir, state, work = tmp_path / "bin", tmp_path / "state", tmp_path / "work"
+    bin_dir.mkdir(), state.mkdir(), (work / "dist").mkdir(parents=True)
+    (bin_dir / "gh").write_text(r"""#!/bin/sh
+set -eu
+[ "$1" = release ] || { echo "fake gh: $*" >&2; exit 2; }
+cmd=$2 tag=$3
+shift 3
+[ "$1" = --repo ] || { echo "fake gh: no --repo: $*" >&2; exit 2; }
+dir="$GH_STATE/$2/$tag"
+shift 2
+case $cmd in
+  view)
+    [ -z "${GH_FAIL:-}" ] || { echo "HTTP 401: Bad credentials" >&2; exit 1; }
+    [ -d "$dir" ] || { echo "release not found" >&2; exit 1; } ;;
+  download) [ "$1" = --dir ] && cp "$dir"/assets/* "$2"/ ;;
+  create)
+    mkdir -p "$dir/assets"
+    echo "$*" > "$dir/args"
+    for a; do case $a in dist/*) cp "$a" "$dir/assets/" ;; esac; done ;;
+  *) echo "fake gh: $cmd" >&2; exit 2 ;;
+esac
+""")
+    (bin_dir / "gh").chmod(0o755)
+    x = "9.9.9"
+    assets = [f"pm-{x}-darwin-arm64.tar.gz", f"pm-{x}-linux-amd64.tar.gz", "SHA256SUMS", "install.sh"]
+    for a in assets:
+        (work / "dist" / a).write_text(a)
+    (work / "notes.md").write_text("notes\n")
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "GH_STATE": str(state), "X": x,
+           "TAG": f"pm-v{x}", "PRERELEASE": "false"}
+
+    def publish(repo: str) -> subprocess.CompletedProcess:
+        return subprocess.run([str(PM_DIR / "release/publish.sh"), repo], cwd=work, env=env, capture_output=True,
+                              text=True, check=False)
+
+    for repo in ("Yeeef/pm", "Yeeef/pm-public"):
+        r = publish(repo)
+        assert r.returncode == 0 and f"published release pm-v{x} on {repo}" in r.stdout, r.stderr
+        release = state / repo / f"pm-v{x}"
+        assert sorted(p.name for p in (release / "assets").iterdir()) == sorted(assets)
+        assert (release / "args").read_text() == (
+            f"--verify-tag --title pm {x} --notes-file notes.md " + " ".join(f"dist/{a}" for a in assets) + "\n")
+    r = publish("Yeeef/pm-public")  # gh run rerun --failed: the same files
+    assert r.returncode == 0 and "already has release" in r.stdout, r.stderr
+    (work / "dist/SHA256SUMS").write_text("rebuilt")
+    r = publish("Yeeef/pm-public")
+    assert r.returncode == 1 and "asset SHA256SUMS that differs" in r.stdout
+    (work / "dist/SHA256SUMS").write_text("SHA256SUMS")
+    (state / "Yeeef/pm-public" / f"pm-v{x}" / "assets/install.sh").unlink()
+    r = publish("Yeeef/pm-public")
+    assert r.returncode == 1 and "a release's assets never change" in r.stdout
+    env["GH_FAIL"] = "1"  # a view that fails for another reason creates nothing
+    r = publish("Yeeef/pm-public")
+    assert r.returncode == 1 and "cannot read Yeeef/pm-public's release" in r.stdout and "Bad credentials" in r.stderr
+    del env["GH_FAIL"]
+    env["PRERELEASE"], env["TAG"] = "true", f"pm-v{x}-rc.1"
+    assert publish("Yeeef/pm").returncode == 0
+    assert (state / f"Yeeef/pm/pm-v{x}-rc.1/args").read_text().startswith("--verify-tag --prerelease --title")

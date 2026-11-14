@@ -18,6 +18,7 @@ permissions:
 
 jobs:
   light:
+    if: github.repository == 'Yeeef/pm'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -30,6 +31,7 @@ jobs:
       - name: Light tests (make test)
         run: make test
   integration:
+    if: github.repository == 'Yeeef/pm'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

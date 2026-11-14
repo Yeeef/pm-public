@@ -33,7 +33,7 @@ env:
 
 jobs:
   check:
-    if: github.event_name == 'pull_request'
+    if: github.repository == 'Yeeef/pm' && (github.event_name == 'pull_request')
     runs-on: ubuntu-latest
     # Diff mode makes 10 calls per 60 KB chunk of the diff, 16 at a time, each wave at most 460 s (an OIDC token fetch
     # of up to 30 s, the call killed at 420 s, 10 s to reap it): a diff of up to 480 KB (80 calls, 5 waves) is done
@@ -58,7 +58,7 @@ jobs:
           path: .go/agents-md.json
           if-no-files-found: ignore
   changed:
-    if: github.event_name != 'pull_request'
+    if: github.repository == 'Yeeef/pm' && (github.event_name != 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -91,7 +91,7 @@ jobs:
           fi
   full:
     needs: changed
-    if: needs.changed.outputs.run == 'true'
+    if: github.repository == 'Yeeef/pm' && (needs.changed.outputs.run == 'true')
     runs-on: ubuntu-latest
     # Full mode on an AGENTS.md of 11 sections makes 90 calls, 16 at a time: 6 waves, each at most 460 s (as check's),
     # so done within 46 min, plus setup
@@ -114,7 +114,7 @@ jobs:
           if-no-files-found: ignore
   cases:
     needs: changed
-    if: needs.changed.outputs.run == 'true'
+    if: github.repository == 'Yeeef/pm' && (needs.changed.outputs.run == 'true')
     runs-on: ubuntu-latest
     # The planted and diff cases make about 170 calls, 16 at a time: 11 waves of at most 460 s each (as check's), so
     # done within 85 min at worst, plus setup; a run typically takes about 4 min

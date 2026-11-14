@@ -2,7 +2,7 @@
 
 **Manage outcomes, not agents.**
 
-Website: **[yeeef.github.io/pm](https://yeeef.github.io/pm/)**
+Website: **[yeeef.github.io/pm-public](https://yeeef.github.io/pm-public/)**
 
 pm is project management harness for you and your coding agents. Run tens of agents on one repo: each picks up a task, keeps
 what it learns next to that task, and brings you only what needs your call. You steer all of them from one page.
@@ -121,11 +121,11 @@ when the site is published elsewhere.
 ## Install
 
 pm is released for macOS on Apple silicon (`darwin-arm64`) and Linux on x86-64 (`linux-amd64`). Install release
-`<X>` (see [Releases](https://github.com/Yeeef/pm/releases); [`CHANGELOG.md`](CHANGELOG.md) lists what each
+`<X>` (see [Releases](https://github.com/Yeeef/pm-public/releases); [`CHANGELOG.md`](CHANGELOG.md) lists what each
 changed and how to upgrade) on a machine:
 
 ```sh
-curl -fsSL https://github.com/Yeeef/pm/releases/download/pm-v<X>/install.sh | sh
+curl -fsSL https://github.com/Yeeef/pm-public/releases/download/pm-v<X>/install.sh | sh
 ```
 
 `install.sh` checks the binary against the release's `SHA256SUMS` and installs it to

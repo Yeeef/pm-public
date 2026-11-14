@@ -40,6 +40,7 @@ permissions:
 
 jobs:
   release-build:
+    if: github.repository == 'Yeeef/pm'
     name: release build (${{ matrix.target }})
     strategy:
       fail-fast: false

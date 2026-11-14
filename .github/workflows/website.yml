@@ -1,6 +1,7 @@
-# pm's website (website/, a static page with no build step) deployed to GitHub Pages on a push to main that changes it,
-# or by hand. Pages must be set to deploy from GitHub Actions (Settings, Pages, Source: GitHub Actions); it serves the
-# page at https://yeeef.github.io/pm/.
+# pm's website (website/, a static page with no build step) deployed to GitHub Pages of Yeeef/pm-public, the public
+# repo, on a push to its main that changes it (mirror.yml's push from Yeeef/pm), or by hand there; the job runs in
+# pm-public alone. Pages must be set to deploy from GitHub Actions (Settings, Pages, Source: GitHub Actions); it serves
+# the page at https://yeeef.github.io/pm-public/.
 name: website
 
 on:
@@ -22,6 +23,7 @@ permissions:
 
 jobs:
   deploy:
+    if: github.repository == 'Yeeef/pm-public'
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     environment:

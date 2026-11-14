@@ -329,7 +329,7 @@ func TestAGoPinIsDownloadedOnceThenExecdWithTheMarks(t *testing.T) {
 		} {
 			out, err := helper(t, "0.3.0", pinnedRepo(t, c.pin))
 			want := "error: this repo pins pm " + c.pin + ", " + c.what + "; move the pin to a release from 0.2.0 on with " +
-				"pm upgrade --to <X> (releases: https://github.com/Yeeef/pm/releases), and commit .pm/config.toml\n"
+				"pm upgrade --to <X> (releases: https://github.com/Yeeef/pm-public/releases), and commit .pm/config.toml\n"
 			if err == nil || out != want {
 				t.Fatalf("%s: %v %q", c.pin, err, out)
 			}
@@ -488,7 +488,7 @@ func checkADownloadThatFailsBothWaysReportsTheAPIsFailure(t *testing.T) {
 
 func checkReleaseURL(t *testing.T) {
 	t.Setenv("PM_RELEASE_URL", "")
-	if releaseURL() != "https://github.com/Yeeef/pm/releases/download" {
+	if releaseURL() != "https://github.com/Yeeef/pm-public/releases/download" {
 		t.Fatal(releaseURL())
 	}
 	t.Setenv("PM_RELEASE_URL", "http://mirror/x///")

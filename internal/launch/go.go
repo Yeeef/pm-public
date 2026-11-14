@@ -2,11 +2,12 @@ package launch
 
 // A Go pin (>= 0.2.0, pre-releases such as 0.2.0-rc.1 too) runs its release binary, kept at pins/<pin>/pm, with no
 // network once it is there. The first launch on a machine downloads SHA256SUMS and the tarball for this OS and
-// architecture from release pm-v<pin> (10 s to connect, 300 s in all), with no token: Yeeef/pm is public, and GitHub
-// serves its assets at ReleaseURL/pm-v<pin>/<asset> ($PM_RELEASE_URL replaces ReleaseURL: a mirror, or tests). When
-// that download fails (an HTTP error or no answer, not a check), and a token is at hand, from $GH_TOKEN, else from `gh
-// auth token`, it downloads again through the GitHub API (APIURL, or $PM_RELEASE_API), as a private copy of the repo
-// needs; the token goes to the API alone, never to the storage host an asset redirects to, and the API's failure is
+// architecture from release pm-v<pin> (10 s to connect, 300 s in all), with no token: Yeeef/pm-public is public, and
+// GitHub serves its assets at ReleaseURL/pm-v<pin>/<asset> ($PM_RELEASE_URL replaces ReleaseURL: a mirror, or tests).
+// When that download fails (an HTTP error or no answer, not a check), and a token is at hand, from $GH_TOKEN, else
+// from `gh auth token`, it downloads again through the GitHub API (APIURL, or $PM_RELEASE_API) from Yeeef/pm, the
+// private repo pm is developed and released in, which alone holds the releases from before pm-public existed (and
+// which a private copy of the repo stands in for); the token goes to the API alone, never to the storage host an asset redirects to, and the API's failure is
 // the one reported. The tarball must match its SHA256SUMS line and the sha256 an earlier download kept in
 // pins/<pin>/sha256, if any: a release is never rebuilt, so a difference fails hard. The binary, then its sha256, is
 // written to a temp file and renamed into place, so another launch sees no file or the whole one; nothing is written
@@ -42,11 +43,13 @@ import (
 )
 
 const (
-	// ReleaseURL is where GitHub serves pm's release assets with no token: <url>/pm-v<X>/<asset>.
-	ReleaseURL = "https://github.com/Yeeef/pm/releases/download"
-	// APIURL is the GitHub API's URL of pm's repo, where a token finds a release: <api>/releases/tags/pm-v<X>.
-	// $PM_RELEASE_API replaces it (tests).
-	APIURL         = "https://api.github.com/repos/Yeeef/pm"
+	// ReleaseURL is where GitHub serves pm's release assets with no token, in Yeeef/pm-public: <url>/pm-v<X>/<asset>.
+	ReleaseURL = "https://github.com/Yeeef/pm-public/releases/download"
+	// APIURL is the GitHub API's URL of Yeeef/pm, private, where a token finds every release, the ones from before
+	// pm-public included: <api>/releases/tags/pm-v<X>. $PM_RELEASE_API replaces it and PublicAPIURL (tests).
+	APIURL = "https://api.github.com/repos/Yeeef/pm"
+	// PublicAPIURL is the GitHub API's URL of Yeeef/pm-public, which a request with no token reads.
+	PublicAPIURL   = "https://api.github.com/repos/Yeeef/pm-public"
 	connectTimeout = 10 * time.Second
 	fix            = "; check the network and the release, then run pm again, or move the pin with pm upgrade"
 )
@@ -64,10 +67,14 @@ func releaseURL() string {
 	return ReleaseURL
 }
 
-// apiURL is APIURL, or $PM_RELEASE_API without trailing slashes.
-func apiURL() string {
+// apiURL is $PM_RELEASE_API without trailing slashes, else PublicAPIURL for a request with no token and APIURL for
+// one with a token.
+func apiURL(token string) string {
 	if u := os.Getenv("PM_RELEASE_API"); u != "" {
 		return strings.TrimRight(u, "/")
+	}
+	if token == "" {
+		return PublicAPIURL
 	}
 	return APIURL
 }
@@ -214,7 +221,7 @@ func fetch(ctx context.Context, sumsURL, tarURL, asset string, out io.Writer, he
 // viaAPI is fetch through the GitHub API with token: the release's asset URLs, then each asset.
 func viaAPI(ctx context.Context, tag, asset, token string, out io.Writer, head string) (string, string, string,
 	error) {
-	base := apiURL() + "/releases/tags/" + tag
+	base := apiURL(token) + "/releases/tags/" + tag
 	headers := map[string]string{"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json"}
 	var found bytes.Buffer
 	if _, err := download(ctx, base, &found, head, headers); err != nil {
