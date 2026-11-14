@@ -991,7 +991,7 @@ func renderRecord(rec *Record, recs []*Record, items *Items, dates Dates) (strin
 		return "", nil, err
 	}
 	nav := ""
-	if rec.Type() == "design" {
+	if rec.Type() == "design" || rec.Type() == "doc" {
 		nav = toc(doc, source)
 	}
 	p, err := page(rec, rec.Type(), rec.Title(), pre+nav+content.String(), c, crumbs)
@@ -1087,10 +1087,21 @@ func dayBody(rec *Record, recs []*Record, items *Items, render func(string) (str
 
 var numbered = regexp.MustCompile(`^[0-9]+\. `)
 
-// toc is a design page's table of contents: its h2 and h3 headings, each linked to its id.
+// toc is a design page's or a doc's table of contents: its h2 and h3 headings, each linked to its id, an h3 nested
+// under the h2 above it. An h3 with no h2 above it is a top-level entry. A page with fewer than two entries has none.
 func toc(doc ast.Node, source []byte) string {
-	var items []string
-	openSub := false
+	var b strings.Builder
+	entries := 0
+	h2Open, subOpen := false, false // an h2's <li> is open; its <ul> of h3s is open
+	closeH2 := func() {
+		if subOpen {
+			b.WriteString("</ul>")
+		}
+		if h2Open {
+			b.WriteString("</li>")
+		}
+		h2Open, subOpen = false, false
+	}
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		h, ok := n.(*ast.Heading)
 		if !entering || !ok {
@@ -1099,40 +1110,34 @@ func toc(doc ast.Node, source []byte) string {
 		if h.Level != 2 && h.Level != 3 {
 			return ast.WalkSkipChildren, nil
 		}
+		entries++
 		title := esc(headingSource(h, source))
 		href := ""
 		if id, ok := h.AttributeString("id"); ok {
 			href = string(id.([]byte))
 		}
-		if h.Level == 2 {
-			switch {
-			case openSub:
-				items = append(items, "</ul></li>")
-			case items != nil:
-				items = append(items, "</li>")
-			default:
-				items = append(items, "")
+		link := `<li><a href="#` + href + `">`
+		switch {
+		case h.Level == 2:
+			closeH2()
+			b.WriteString(link + numbered.ReplaceAllString(title, "") + "</a>")
+			h2Open = true
+		case h2Open:
+			if !subOpen {
+				b.WriteString("<ul>")
+				subOpen = true
 			}
-			openSub = false
-			items = append(items, `<li><a href="#`+href+`">`+numbered.ReplaceAllString(title, "")+"</a>")
-		} else {
-			if !openSub {
-				items = append(items, "<ul>")
-				openSub = true
-			}
-			items = append(items, `<li><a href="#`+href+`">`+title+"</a></li>")
+			b.WriteString(link + title + "</a></li>")
+		default:
+			b.WriteString(link + title + "</a></li>")
 		}
 		return ast.WalkSkipChildren, nil
 	})
-	if items == nil {
+	closeH2()
+	if entries < 2 {
 		return ""
 	}
-	if openSub {
-		items = append(items, "</ul></li>")
-	} else {
-		items = append(items, "</li>")
-	}
-	return `<nav class="toc"><p class="cap">CONTENTS</p><ol>` + strings.Join(items, "") + "</ol></nav>"
+	return `<nav class="toc"><p class="cap">CONTENTS</p><ol>` + b.String() + "</ol></nav>"
 }
 
 // DoneSprintsShown is how many done sprints the overview lists, latest closed first; it lists every sprint not done.
