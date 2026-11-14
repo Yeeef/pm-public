@@ -29,6 +29,71 @@ pin for a step beyond installing it and `pm upgrade` (or removes something), and
 `release/changelog.py check` checks these rules, on this file and each entry file; the release workflow publishes
 each release's section as its notes.
 
+## [0.16.4] - 2026-11-14
+
+A design page's draft can now be published before its sprint closes, with the reason recorded in the sprint. Doc pages
+on the site now open with a table of contents, as design pages do. `pm service status` now shows how the search index
+is doing, and `pm show` says when it is due for its next stage. `pm search` answers about five times faster: the pm
+service keeps its index in memory and catches it up at each search, with the same results as before. Opening a sprint
+and asking the owner now show the earlier work most related to it, so an agent sees prior decisions without having to
+think of searching. An agent can now find earlier work on a topic across every project before it frames a sprint: `pm
+search` ranks the records, tasks and needs that hold the query's words and points each at its best section. Each
+viewer of the site can widen its pages to use a wide monitor.
+
+### Upgrade guide
+
+1. On each machine, install the release:
+   `curl -fsSL https://github.com/Yeeef/pm/releases/download/pm-v0.16.4/install.sh | sh`.
+2. In the repo, run `pm upgrade --to 0.16.4`, then commit what it changes and merge it, as an ordinary PR.
+
+### Added
+
+- `pm design publish <slug> --sprint ID --reason '…'` publishes the open sprint's drafts of one design page now, as
+  `pm sprint close` would: from every worktree, every `drafts/` branch and the other clones' fetched drafts, with
+  the close's overlap and conflict refusals and its hold of the page's covers patterns to the remote's main. One
+  records commit holds the page and a sprint decision of source agent with the reason. The sprint's other pages
+  stay drafts; its close does not publish the page again, and a later edit of the page in the sprint is a new
+  draft that the close publishes, or drops with `--discard` to keep the early text.
+- A doc page on the site shows a table of contents of its `##` and `###` headings, each linked to its heading,
+  under the date line. A doc or design page with fewer than two such headings shows none, and a `###` heading
+  with no `##` heading above it is a top-level entry.
+- `pm service status` prints the search index's measures inside the pm service beside their limits: a search's p50
+  over the last 100 searches (limit 50 ms), the first search after the service started, which builds the index
+  (limit 1 s), and the index's heap, an upper bound (limit 300 MB). Before the first search after a start it says
+  no index is built yet.
+- `pm show` adds one warning line while one of those limits is crossed, naming it and pm's Search index design
+  page; it adds nothing while the index is under them.
+- `pm sprint open`, `pm decision need` and `pm action need` end their output with `pm search`'s top 5 hits for
+  the words of the sprint's title, the need's title and question, or the action's title, under the line
+  `possibly related prior work …`, in `pm search`'s line format, then `more: pm search <words>`. The item the
+  command creates is never its own hit, nor is the sprint or task a need is raised under (and that task's
+  sprint); with no hit nothing is added; a failed search prints one line naming the
+  error, and the write stays done. A PR review (`pm action need --pr`), `pm task add` and `pm task claim` print no
+  hits.
+- `pm search <term>… [--kind KIND]… [--project NAME] [-n N]` finds the sprint, project, design, doc and postmortem
+  records and the tasks and needs (title, description and close reason) that hold any word of the query, ranked by
+  BM25 with each record one document, so a record holding more of the words, and rarer ones, ranks higher wherever
+  in it they fall. It prints how many hold every word and how many hold some, then one line per hit at its best
+  unit (a section, a `::: decision` block, a design page section, or the item): kind, date, state, the address
+  `pm show --record` takes or the item id, and a snippet. A word matches its plural; a term with a space, a `/` or a
+  `.` must also appear as written. No hit prints one line and exits 0.
+- The design-page index that `pm sprint open` and a session's first `pm task claim` in a sprint print ends with the
+  line `prior work: pm search <topic>`, the whole index when no page is listed.
+- `prime.md` gives `pm search` its own step: search a topic in two or three wordings before framing a sprint,
+  before asking the owner and before changing an area's code, and build on what the hits decided.
+- Every site page has a Wide/Narrow button at the right of its top bar. Wide makes the page column 90% of the window
+  instead of at most 1280px; paragraphs keep their line-length limit, so tables, boards and diagrams take the extra
+  width. The browser remembers the choice for every page of the site.
+
+### Changed
+
+- `pm search` asks the pm service, which answers from an index it builds at the first search after it starts and
+  catches up at each search to the record files and the work store as they are then, so a write that ended before
+  the search is in its answer. A search takes about 40 ms instead of about 220 ms on a store of 250 records and
+  1,000 items; the first one after the service starts takes about as long as a search did before. The results are
+  the same, byte for byte. No file holds the index: a restart builds it again. With the service down, `pm search`
+  refuses with `run pm service restart`, as every command does.
+
 ## [0.16.3] - 2026-10-27
 
 A question skipped with "Chat about this" or in the Claude app no longer stays under "Sessions ask you".
@@ -1459,6 +1524,7 @@ work store instead of Beads, and installs and downloads releases with no token.
   with a token from `$GH_TOKEN` or `gh auth token`; `$PM_RELEASE_URL` names a mirror.
 - `pm prime`'s rules name the work store and pm's commands instead of `bd`; `bd remember` is gone.
 
+[0.16.4]: https://github.com/Yeeef/pm/compare/pm-v0.16.3...pm-v0.16.4
 [0.16.3]: https://github.com/Yeeef/pm/compare/pm-v0.16.2...pm-v0.16.3
 [0.16.2]: https://github.com/Yeeef/pm/compare/pm-v0.16.1...pm-v0.16.2
 [0.16.1]: https://github.com/Yeeef/pm/compare/pm-v0.16.0...pm-v0.16.1
