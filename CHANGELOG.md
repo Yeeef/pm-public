@@ -29,6 +29,20 @@ pin for a step beyond installing it and `pm upgrade` (or removes something), and
 `release/changelog.py check` checks these rules, on this file and each entry file; the release workflow publishes
 each release's section as its notes.
 
+## [0.16.5] - 2026-11-14
+
+On macOS, pm no longer starts its service on a site port that another program already serves.
+
+### Upgrade guide
+
+1. On each machine, install the release:
+   `curl -fsSL https://github.com/Yeeef/pm/releases/download/pm-v0.16.5/install.sh | sh`.
+2. In the repo, run `pm upgrade --to 0.16.5`, then commit what it changes and merge it, as an ordinary PR.
+
+### Fixed
+
+- On macOS, `pm init` and the pm service treated a site port as free when another program held it at a different address, such as 0.0.0.0 beside the service's 127.0.0.1. macOS lets both bind, so the service could take the other program's connections. pm now refuses a port where a server already answers, on macOS as on Linux.
+
 ## [0.16.4] - 2026-11-14
 
 A design page's draft can now be published before its sprint closes, with the reason recorded in the sprint. Doc pages
@@ -1524,6 +1538,7 @@ work store instead of Beads, and installs and downloads releases with no token.
   with a token from `$GH_TOKEN` or `gh auth token`; `$PM_RELEASE_URL` names a mirror.
 - `pm prime`'s rules name the work store and pm's commands instead of `bd`; `bd remember` is gone.
 
+[0.16.5]: https://github.com/Yeeef/pm/compare/pm-v0.16.4...pm-v0.16.5
 [0.16.4]: https://github.com/Yeeef/pm/compare/pm-v0.16.3...pm-v0.16.4
 [0.16.3]: https://github.com/Yeeef/pm/compare/pm-v0.16.2...pm-v0.16.3
 [0.16.2]: https://github.com/Yeeef/pm/compare/pm-v0.16.1...pm-v0.16.2
