@@ -71,6 +71,11 @@
             "command": "pm hook stop || exit 1",
             "type": "command",
             "timeout": 10
+          },
+          {
+            "command": "pm hook ask --runtime claude || exit 1",
+            "type": "command",
+            "timeout": 10
           }
         ]
       }
