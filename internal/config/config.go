@@ -40,7 +40,7 @@ var Accesses = []string{"cloudflare", "none"}
 const Loopback = "127.0.0.1"
 
 // SummaryRuntimes are summary_runtime's values: the agent runtime whose CLI pm day summarize asks.
-var SummaryRuntimes = []string{"claude", "codex"}
+var SummaryRuntimes = []string{"claude", "codex", "antigravity"}
 var required = []string{"version", "remote", "main_branch", "port"}
 
 // Error is a config that is missing, malformed, or pins another pm version.

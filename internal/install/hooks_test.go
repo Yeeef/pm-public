@@ -47,7 +47,7 @@ var runtimeDifferences = map[runtimeDifference]string{
 // 2026-10-12: Haiku through claude -p for Claude Code, a small model through codex exec for Codex, so a machine with one
 // runtime keeps the check), and each entry names it. commandsAndMatcher reads it as "--runtime <own>", and
 // TestEachRuntimesJudgeRunsOnThatRuntime holds what each entry names.
-var ownRuntime = regexp.MustCompile(`--runtime (claude|codex)\b`)
+var ownRuntime = regexp.MustCompile(`--runtime (claude|codex|antigravity)\b`)
 
 // commandsAndMatcher is the commands of event's group, in order, with ownRuntime read as "--runtime <own>", and its
 // matcher (nil when it has none).
@@ -74,7 +74,7 @@ func commandsAndMatcher(t *testing.T, e entries, event string) ([]string, any) {
 }
 
 func TestEachRuntimesJudgeRunsOnThatRuntime(t *testing.T) {
-	for runtime, e := range map[string]entries{"claude": claudeHooks(), "codex": codexHooks()} {
+	for runtime, e := range map[string]entries{"claude": claudeHooks(), "codex": codexHooks(), "antigravity": antigravityHooks()} {
 		var judges []string
 		for _, h := range groupHooks(e.groups["Stop"]()) {
 			o, ok := h.(*object)

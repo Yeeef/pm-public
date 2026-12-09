@@ -1,15 +1,17 @@
-// Package ask runs one prompt through an agent runtime's CLI and returns its answer: Claude Code's `claude -p` or
-// Codex's `codex exec`, each on a small model, non-interactive, from an empty temp directory outside any repo, with no
-// tools it needs, no hooks, no project instructions and no saved session, in a process group killed whole at the
-// timeout. The owner-request judge (internal/hooks) and pm day summarize use it; there is no fallback from one runtime to
-// the other.
+// Package ask runs one prompt through an agent runtime's CLI and returns its answer: Claude Code's `claude -p`,
+// Codex's `codex exec`, or Antigravity's `agy -p`, each on a small model, non-interactive, from an empty temp
+// directory outside any repo, with no tools it needs, no hooks, no project instructions and no saved session, in a
+// process group killed whole at the timeout. The owner-request judge (internal/hooks) and pm day summarize use it;
+// there is no fallback from one runtime to another.
 //
 // No hooks matters most: the judge runs inside a Stop hook, and a child session that ran the project's or the user's
 // Stop hooks would run the judge again. Claude Code loads no settings (--setting-sources ""), so no hook; Codex runs with
 // its hooks feature off (--disable hooks), without the user's config.toml (--ignore-user-config, which also drops its
-// MCP servers and notify) and without execpolicy rules (--ignore-rules). Neither child finds a repo's CLAUDE.md,
-// AGENTS.md or .codex/ from the temp directory. Codex still reads the user's own $CODEX_HOME/AGENTS.md, which no flag
-// turns off; the judge's instructions replace Codex's base prompt, so that file is context, not the rules.
+// MCP servers and notify) and without execpolicy rules (--ignore-rules); Antigravity runs from the empty temp directory
+// with --disable-slash-commands and ANTIGRAVITY_* session variables stripped, so no project .agents/hooks.json applies.
+// Neither child finds a repo's CLAUDE.md, AGENTS.md, .codex/ or .agents/ from the temp directory. Codex still reads the
+// user's own $CODEX_HOME/AGENTS.md, which no flag turns off; the judge's instructions replace Codex's base prompt, so
+// that file is context, not the rules.
 package ask
 
 import (
@@ -29,28 +31,46 @@ import (
 type Runtime string
 
 const (
-	Claude Runtime = "claude"
-	Codex  Runtime = "codex"
+	Claude      Runtime = "claude"
+	Codex       Runtime = "codex"
+	Antigravity Runtime = "antigravity"
 )
 
 // Runtimes are the runtimes pm can ask, by name.
-var Runtimes = []string{string(Claude), string(Codex)}
+var Runtimes = []string{string(Claude), string(Codex), string(Antigravity)}
 
-// Model is the small model each runtime answers on: Claude Haiku, and Codex's fast listed model. Codex's reasons at
-// medium effort: at low, the judge's live eval missed 3 or 4 of its 189 runs; at medium, none.
-func (r Runtime) Model() string {
-	if r == Codex {
-		return "gpt-5.6-luna"
+// Binary is the executable on PATH for r.
+func (r Runtime) Binary() string {
+	if r == Antigravity {
+		return "agy"
 	}
-	return "claude-haiku-5-5"
+	return string(r)
+}
+
+// Model is the small model each runtime answers on: Claude Haiku, Codex's fast listed model, and Antigravity's
+// gemini-3.8-flash-low. Codex's reasons at medium effort: at low, the judge's live eval missed 3 or 4 of its 189 runs;
+// at medium, none.
+func (r Runtime) Model() string {
+	switch r {
+	case Codex:
+		return "gpt-5.6-luna"
+	case Antigravity:
+		return "gemini-3.8-flash-low"
+	default:
+		return "claude-haiku-5-5"
+	}
 }
 
 // Command is how pm names the call in its messages.
 func (r Runtime) Command() string {
-	if r == Codex {
+	switch r {
+	case Codex:
 		return "codex exec"
+	case Antigravity:
+		return "agy -p"
+	default:
+		return "claude -p"
 	}
-	return "claude -p"
 }
 
 // Call is one prompt: System replaces the runtime's own system prompt when set.
@@ -71,7 +91,7 @@ type Error struct {
 func (e *Error) Error() string {
 	switch {
 	case e.Missing:
-		return string(e.Runtime) + " is not installed or not on PATH"
+		return e.Runtime.Binary() + " is not installed or not on PATH"
 	case e.Timeout > 0:
 		return fmt.Sprintf("%s timed out after %ds", e.Runtime.Command(), int(e.Timeout.Seconds()))
 	}
@@ -90,9 +110,10 @@ var codexOff = []string{"--disable", "plugins", "--disable", "recommended_plugin
 	"-c", "include_collaboration_mode_instructions=false"}
 
 // Args is the runtime's argv for c, run in dir (the temp directory, where a Codex call keeps its instructions file and
-// its answer); the prompt goes on stdin.
+// its answer); Claude Code and Codex take the prompt on stdin, while Antigravity takes it with -p.
 func (r Runtime) Args(c Call, dir string) []string {
-	if r == Codex {
+	switch r {
+	case Codex:
 		args := []string{"codex", "exec", "--model", r.Model(), "-c", `model_reasoning_effort="medium"`, "--ephemeral",
 			"--skip-git-repo-check", "--sandbox", "read-only", "--ignore-user-config", "--ignore-rules",
 			"--disable", "hooks"}
@@ -101,13 +122,20 @@ func (r Runtime) Args(c Call, dir string) []string {
 			args = append(args, "-c", "model_instructions_file="+tomlString(filepath.Join(dir, "instructions.md")))
 		}
 		return append(args, "--color", "never", "--output-last-message", filepath.Join(dir, "answer.md"), "-")
+	case Antigravity:
+		prompt := c.Prompt
+		if c.System != "" {
+			prompt = c.System + "\n\n" + c.Prompt
+		}
+		return []string{"agy", "--model", r.Model(), "--disable-slash-commands", "--output-format", "text", "-p", prompt}
+	default:
+		args := []string{"claude", "-p", "--model", r.Model(), "--setting-sources", "", "--strict-mcp-config",
+			"--tools", "", "--no-session-persistence", "--output-format", "text"}
+		if c.System != "" {
+			args = append(args, "--system-prompt", c.System)
+		}
+		return args
 	}
-	args := []string{"claude", "-p", "--model", r.Model(), "--setting-sources", "", "--strict-mcp-config",
-		"--tools", "", "--no-session-persistence", "--output-format", "text"}
-	if c.System != "" {
-		args = append(args, "--system-prompt", c.System)
-	}
-	return args
 }
 
 // Ask is the runtime's answer to c, stripped; an *Error when it gives none.
@@ -123,13 +151,19 @@ func Ask(r Runtime, c Call) (string, error) {
 		}
 	}
 	env := os.Environ()
-	if r == Claude {
+	stdin := c.Prompt
+	switch r {
+	case Claude:
 		for _, kv := range claudeEnv {
 			env = setEnv(env, kv[0], kv[1])
 		}
+	case Codex:
+	case Antigravity:
+		env = withoutEnvPrefix(env, "ANTIGRAVITY_")
+		stdin = ""
 	}
 	secs := int(c.Timeout.Seconds())
-	res, err := proc.Run(r.Args(c, dir), proc.Options{Cwd: &dir, Env: env, Stdin: c.Prompt, Timeout: c.Timeout,
+	res, err := proc.Run(r.Args(c, dir), proc.Options{Cwd: &dir, Env: env, Stdin: stdin, Timeout: c.Timeout,
 		TimeoutText: fmt.Sprint(secs), Group: true})
 	var pe *proc.Error
 	switch {
@@ -185,4 +219,15 @@ func setEnv(env []string, key, value string) []string {
 		}
 	}
 	return append(out, key+"="+value)
+}
+
+// withoutEnvPrefix is env without entries whose key starts with prefix.
+func withoutEnvPrefix(env []string, prefix string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, prefix) {
+			out = append(out, kv)
+		}
+	}
+	return out
 }

@@ -41,10 +41,11 @@ func CodexLive(home, thread string) bool {
 	return false
 }
 
-// Inbox is the inbox the pm service pushes the replies of a session of runtime into: Claude Code's messaging socket
-// for a Claude Code session (a Codex run started from one inherits that socket, and a push there would land in the
-// Claude Code session); for a Codex session, its CODEX_HOME, under which the service queues the reply (codex queue);
-// "" for none.
+// Inbox is the inbox the pm service delivers a session's replies through: Claude Code's messaging socket for a Claude
+// Code session (a Codex run started from one inherits that socket, and a push there would land in the Claude Code
+// session); for a Codex session, its CODEX_HOME, under which the service queues the reply (codex queue); for an
+// interactive Antigravity session, AntigravityInbox (woken via a background `pm reply wait` task on wait.sock; headless
+// `agy -p` gets ""); "" for none.
 func Inbox(runtime string) string {
 	switch runtime {
 	case "codex":
@@ -53,6 +54,10 @@ func Inbox(runtime string) string {
 		}
 	case "claude":
 		return strings.TrimSpace(os.Getenv("CLAUDE_CODE_MESSAGING_SOCKET"))
+	case "antigravity":
+		if !AntigravityHeadless() {
+			return AntigravityInbox
+		}
 	}
 	return ""
 }
@@ -95,6 +100,7 @@ func activeWithin(session string, window time.Duration) bool {
 		return false
 	}
 	paths := append(glob(filepath.Join(claudeConfigDir(), "projects", "*", session+".jsonl")), Rollouts(session)...)
+	paths = append(paths, antigravityTranscripts(session)...)
 	for _, p := range paths {
 		if st, err := os.Stat(p); err == nil && time.Since(st.ModTime()) < window {
 			return true

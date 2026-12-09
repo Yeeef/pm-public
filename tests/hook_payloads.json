@@ -147,5 +147,36 @@
       "hook_event_name": "SessionEnd",
       "reason": "other"
     }
+  },
+  "antigravity": {
+    "SessionStart": {
+      "artifactDirectoryPath": "/home/u/.gemini/antigravity-cli/brain/{session}",
+      "conversationId": "{session}",
+      "cwd": "{cwd}",
+      "hookEventName": "SessionStart",
+      "lastUserInput": "Check project state",
+      "modelName": "gemini-3.8-flash-low",
+      "transcriptPath": "{transcript}",
+      "workspacePaths": [
+        "{cwd}"
+      ]
+    },
+    "Stop": {
+      "artifactDirectoryPath": "/home/u/.gemini/antigravity-cli/brain/{session}",
+      "continuationActive": false,
+      "conversationId": "{session}",
+      "cwd": "{cwd}",
+      "error": "",
+      "executionNum": 0,
+      "fullyIdle": true,
+      "hookEventName": "Stop",
+      "lastUserInput": "Finish the task",
+      "modelName": "gemini-3.8-flash-low",
+      "terminationReason": "NO_TOOL_CALL",
+      "transcriptPath": "{transcript}",
+      "workspacePaths": [
+        "{cwd}"
+      ]
+    }
   }
 }

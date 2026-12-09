@@ -76,10 +76,12 @@ func Doctor(here string, stdout io.Writer) error {
 	// Only the summary's runtime must be here: the pm service asks it every 10 minutes. Each owner-request judge runs on
 	// the runtime of the session that stops, which runs only where that runtime is, so neither binary is missing for it.
 	rt := ask.Runtime(c.Summary())
-	if _, err := exec.LookPath(string(rt)); err != nil {
+	if _, err := exec.LookPath(rt.Binary()); err != nil {
 		diffs = append(diffs, fmt.Sprintf("%s: not on PATH; summary_runtime in %s is %s, so pm day summarize, which "+
 			"the pm service runs every 10 minutes, fails; install %s and log in, or set summary_runtime to the runtime "+
-			"this machine has", rt, config.Rel, rt, map[ask.Runtime]string{ask.Claude: "Claude Code", ask.Codex: "Codex"}[rt]))
+			"this machine has", rt.Binary(), config.Rel, rt, map[ask.Runtime]string{
+			ask.Claude: "Claude Code", ask.Codex: "Codex", ask.Antigravity: "Antigravity (agy)",
+		}[rt]))
 	}
 	skips, note, err := install.CodexTrust(main, install.CodexTrustTimeout)
 	if err != nil {

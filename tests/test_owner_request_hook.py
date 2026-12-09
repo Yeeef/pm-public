@@ -306,3 +306,29 @@ def test_an_interactive_sessions_ask_in_chat_passes_and_no_other_sessions(needs,
     assert json.loads(other.stdout)["decision"] == "block", "another session is in autopilot"
     set_mode(needs, ME, "autopilot")
     assert json.loads(run(needs, reply=reply, judged=judged, runtime=runtime, **stop).stdout)["decision"] == "block"
+
+
+def test_antigravity_owner_request_reads_transcript_and_outputs_continue(needs, tmp_path):
+    """Antigravity's Stop payload carries no last_assistant_message: pm hook owner-request --runtime antigravity reads
+    the stopping turn's PLANNER_RESPONSE from transcriptPath, recognizes ask_question calls, invokes agy -p, and
+    returns decision=continue."""
+    tr = tmp_path / "transcript_full.jsonl"
+    asked = "Which color should the doc use?"
+    other = "Should I merge PR #12 now?"
+    tr.write_text("".join(json.dumps(line) + "\n" for line in [
+        {"step_index": 0, "type": "USER_INPUT", "content": "Go ahead"},
+        {"step_index": 1, "type": "PLANNER_RESPONSE",
+         "tool_calls": [{"name": "ask_question", "args": {"questions": json.dumps([{"question": asked}])}}]},
+        {"step_index": 2, "type": "PLANNER_RESPONSE", "content": f"{asked}\n\n{other}"},
+    ]))
+    event = hook_payload("antigravity", "Stop", session=ME, cwd=str(needs.root), transcript=str(tr))
+    env = dict(needs.env, FAKE_AGY_OUTPUT=answer((asked, "decision", "ask-tool-1"), (other, "decision", None)))
+    res = subprocess.run([*PM, "hook", "owner-request", "--runtime", "antigravity"], input=json.dumps(event),
+                         env=env, cwd=needs.root, capture_output=True, text=True, timeout=30, check=False)
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout)
+    assert out["decision"] == "continue" and f'"{other}"' in out["reason"]
+    assert "ask with the ask_question tool, never as a question in plain text" in out["reason"]
+    agy_log = [json.loads(line) for line in Path(env["FAKE_AGY_LOG"]).read_text().splitlines()]
+    assert "- ask-tool-1: Which color should the doc use? (asked with the ask tool this turn)" in agy_log[-1]["args"][-1]
+    assert agy_log[-1]["env"] == {}

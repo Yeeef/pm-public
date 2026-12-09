@@ -231,8 +231,7 @@ func runOwnerHook(p *Parsed, here string, stdin io.Reader, stdout, stderr io.Wri
 func cmdMode(here string, on bool, stdout io.Writer) error {
 	id := currentSession()
 	if id == "" {
-		return refuse("no agent session: neither %s nor %s is set, so there is no session to set the mode of",
-			sessionEnv, codexSessionEnv)
+		return refuse("no agent session: none of %s, %s or %s is set, so there is no session to set the mode of", sessionEnv, codexSessionEnv, antigravitySessionEnv)
 	}
 	text, err := hooks.SetMode(here, id, on)
 	if err != nil {

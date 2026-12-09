@@ -125,14 +125,14 @@ usage: pm day [-h] {summarize} ...
 
 positional arguments:
   {summarize}
-    summarize  generate today's Today summary with claude -p or codex exec (summary_runtime); the pm service runs it
+    summarize  generate today's Today summary with claude -p, codex exec or agy -p (summary_runtime); the pm service runs it
 
 options:
   -h, --help   show this help message and exit
 ===== pm day summarize --help
 usage: pm day summarize [-h] [--dry-run]
 
-Summarize today's activity (what the day page shows, plus the records committed today) into records/days/<today>.summary.json, committed on the records branch; the day page shows it as Today, labelled with the time it was generated. It asks the runtime that summary_runtime in .pm/config.toml names: claude (the default) runs claude -p --model claude-haiku-5-5, codex runs codex exec --model gpt-5.6-luna; each runs from an empty temp directory with no hooks, no project instructions and no saved session, for at most 180s. Set summary_runtime = "codex" in a repo whose machines have Codex and not Claude Code. Skips when nothing happened today or the activity's digest is unchanged since the last summary. Fails, writing nothing, when the runtime's CLI is missing, fails or times out; it never falls back to the other runtime. The pm service runs it every 10 minutes.
+Summarize today's activity (what the day page shows, plus the records committed today) into records/days/<today>.summary.json, committed on the records branch; the day page shows it as Today, labelled with the time it was generated. It asks the runtime that summary_runtime in .pm/config.toml names: claude (the default) runs claude -p --model claude-haiku-5-5, codex runs codex exec --model gpt-5.6-luna, antigravity runs agy -p --model gemini-3.8-flash-low; each runs from an empty temp directory with no hooks, no project instructions and no saved session, for at most 180s. Set summary_runtime = "codex" or "antigravity" in a repo whose machines have that runtime and not Claude Code. Skips when nothing happened today or the activity's digest is unchanged since the last summary. Fails, writing nothing, when the runtime's CLI is missing, fails or times out; it never falls back to another runtime. The pm service runs it every 10 minutes.
 
 options:
   -h, --help  show this help message and exit
@@ -300,22 +300,30 @@ options:
   --text-file PATH  a decision need's answer, as the owner gave it; required for an open decision need; read from PATH, or with - from stdin as a quoted heredoc: --text-file - <<'EOF' … EOF
   --text TEXT       the same body inline, for one plain line only; several lines, backticks, $ or quotes go in --text-file
 ===== pm reply --help
-usage: pm reply [-h] {read,add} ...
+usage: pm reply [-h] {read,wait,add} ...
 
 positional arguments:
-  {read,add}
-    read      print the owner's replies and reviews' merges that did not reach your session
-    add       the owner's answer to an open need, at a shell, as a reply on the site writes; the answer with --text
+  {read,wait,add}
+    read           print the owner's replies and reviews' merges that did not reach your session
+    wait           wait for an owner reply or PR merge on any open request of this session, then print it
+    add            the owner's answer to an open need, at a shell, as a reply on the site writes; the answer with --text
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help       show this help message and exit
 ===== pm reply read --help
 usage: pm reply read [-h] [ID ...]
 
-Print the requests' site replies not yet delivered and their reviews' PR merges not yet reported, with what to do next, and mark them delivered; it does not wait. The pm service pushes each reply and merge into the inbox of the session that raised the request when it can; what it could not deliver (the session had ended, or has no inbox) waits here and is flagged by pm show. Without ids, this session's open requests ($CLAUDE_CODE_SESSION_ID or $CODEX_SESSION_ID, as pm task claim takes it); with ids, those, closed ones too.
+Print the requests' site replies not yet delivered and their reviews' PR merges not yet reported, with what to do next, and mark them delivered; it does not wait. The pm service pushes each reply and merge into the inbox of the session that raised the request when it can; what it could not deliver (the session had ended, or has no inbox) waits here and is flagged by pm show. Without ids, this session's open requests ($CLAUDE_CODE_SESSION_ID, $CODEX_SESSION_ID or $ANTIGRAVITY_CONVERSATION_ID, as pm task claim takes it); with ids, those, closed ones too.
 
 positional arguments:
   ID          a decision need, action or review (default: this session's)
+
+options:
+  -h, --help  show this help message and exit
+===== pm reply wait --help
+usage: pm reply wait [-h]
+
+Block on the pm service's wait socket until any open request raised by this session has an undelivered site reply or an unreported PR merge, then print it and mark it delivered (as pm reply read does). Designed to run as a background command in Antigravity, where a finishing background command wakes an idle session. Uses $CLAUDE_CODE_SESSION_ID, $CODEX_SESSION_ID or $ANTIGRAVITY_CONVERSATION_ID.
 
 options:
   -h, --help  show this help message and exit
@@ -647,7 +655,7 @@ options:
 ===== pm task claim --help
 usage: pm task claim [-h] [--session ID] task_id
 
-Claim an open task: make the session (--session, else $CLAUDE_CODE_SESSION_ID or Codex's $CODEX_SESSION_ID, else its $CODEX_THREAD_ID's root thread; with both runtimes' set, that of the nearest Claude Code or Codex process pm runs under) its holder, with the time. Refuses when another live session holds it: one whose transcript was written in the last 30 minutes. A subagent shares its session's id, so it may claim what its session holds. Refuses in the main checkout, since agents change code only in a worktree of their own, and says how to make one. On the session's first claim in the task's sprint (no other task there held or closed by it; for a task directly under a project, in the project), prints the design pages the sprint's record, then the project's, list: slug, title and link, or missing for a slug no design page has; last, the line prior work: pm search <topic>.
+Claim an open task: make the session (--session, else $CLAUDE_CODE_SESSION_ID, Codex's $CODEX_SESSION_ID or $CODEX_THREAD_ID's root thread, or Antigravity's $ANTIGRAVITY_CONVERSATION_ID's root conversation; with more than one runtime's set, that of the nearest Claude Code, Codex or Antigravity process pm runs under) its holder, with the time. Refuses when another live session holds it: one whose transcript was written in the last 30 minutes. A subagent shares its session's id, so it may claim what its session holds. Refuses in the main checkout, since agents change code only in a worktree of their own, and says how to make one. On the session's first claim in the task's sprint (no other task there held or closed by it; for a task directly under a project, in the project), prints the design pages the sprint's record, then the project's, list: slug, title and link, or missing for a slug no design page has; last, the line prior work: pm search <topic>.
 
 positional arguments:
   task_id       the task's id
@@ -1041,7 +1049,7 @@ options:
   --state         only pm init, pm where and pm show, cut at a line to 10,000 characters: the last SessionStart hook; in a Codex session it opens with a line naming the pm hooks Codex skips, untrusted or changed since trusted (codex app-server, asked again only when .codex/hooks.json or your Codex trust changed)
   --request-rule  only the rule for asking the owner in the session's mode (autopilot, or interactive: pm interactive --help), under a heading naming it, read from the hook input's session_id (run by hand, this session's), autopilot's when the mode cannot be read: its own SessionStart hook, beside the rules chunks, never on SubagentStart
   --subagent      only pm's git rule for agents, one line: the last SubagentStart hook, beside the rules chunks
-  --hook-json     read the SessionStart or SubagentStart input on stdin and print the hook's JSON envelope, as Claude Code and Codex read it
+  --hook-json     read the SessionStart or SubagentStart input on stdin and print the hook's JSON envelope, as Claude Code, Codex and Antigravity read it
 ===== pm hook --help
 usage: pm hook [-h] {stop,owner-request,ask,session-end} ...
 
@@ -1060,22 +1068,22 @@ usage: pm hook stop [-h]
 options:
   -h, --help  show this help message and exit
 ===== pm hook owner-request --help
-usage: pm hook owner-request [-h] [--runtime {claude,codex}]
+usage: pm hook owner-request [-h] [--runtime {claude,codex,antigravity}]
 
-Stop: block once while the reply asks the owner for something no open need or action of this session covers. In a session in interactive mode (pm interactive --help) it lets every stop through without the judge. A small model on the session's own runtime judges the reply: Claude Haiku through claude -p for Claude Code, gpt-5.6-luna through codex exec for Codex, each run from an empty temp directory with no hooks, no project instructions and no saved session. Each runtime's hook entry names its runtime; pm never guesses it. When the check cannot run (the runtime's CLI is missing, fails or times out), it exits 1 with the cause on stderr: Claude Code shows it, Codex lets the stop through.
+Stop: block once while the reply asks the owner for something no open need or action of this session covers. In a session in interactive mode (pm interactive --help) it lets every stop through without the judge. A small model on the session's own runtime judges the reply: Claude Haiku through claude -p for Claude Code, gpt-5.6-luna through codex exec for Codex, gemini-3.8-flash-low through agy -p for Antigravity, each run from an empty temp directory with no hooks, no project instructions and no saved session. Each runtime's hook entry names its runtime; pm never guesses it. When the check cannot run (the runtime's CLI is missing, fails or times out), it exits 1 with the cause on stderr: Claude Code shows it, Codex and Antigravity let the stop through.
 
 options:
   -h, --help            show this help message and exit
-  --runtime {claude,codex}
-                        the session's runtime, which the judge runs on; pm init writes claude in .claude/settings.json and codex in .codex/hooks.json (default: claude, as an entry written before this flag)
+  --runtime {claude,codex,antigravity}
+                        the session's runtime, which the judge runs on; pm init writes claude in .claude/settings.json, codex in .codex/hooks.json and antigravity in .agents/hooks.json (default: claude, as an entry written before this flag)
 ===== pm hook ask --help
-usage: pm hook ask [-h] --runtime {claude,codex}
+usage: pm hook ask [-h] --runtime {claude,codex,antigravity}
 
 Raise the session's ask-tool question as a question need under the newest open task the session holds (else none), so the owner can answer it on the site as well as in the session; the first answer to close the need wins, and no transcript or rollout is read. Claude Code runs it on PermissionRequest of AskUserQuestion, beside the question's dialog, for up to a day: it raises the question and waits on one call to the pm service; on a site reply it closes the need as answered on the site and answers the tool with the reply, one "<question>: <answer>" line per question (an answer naming an option's label is that option; a reply with no such line answers every question whole); on a close elsewhere it exits; when Claude Code stops it (SIGTERM, on Esc or the session ending) it closes the need as dismissed. Claude Code runs it on PostToolUse of AskUserQuestion too: it closes the call's open question with the dialog's answers. A subagent's call steps aside. Codex runs it on PostToolUse of request_user_input_async, which returns at once: it raises the question once, by its call id (tool_use_id), and steps aside for any other tool; and on UserPromptSubmit: it closes the session's open questions with the prompt the owner typed, leaving out a message the pm service relayed. The pm service closes a Codex question as answered on the site before it queues the site's answer into the session. It fails open: on its own error it says why on stderr, prints nothing and exits 0.
 
 options:
   -h, --help            show this help message and exit
-  --runtime {claude,codex}
+  --runtime {claude,codex,antigravity}
                         the session's runtime; pm init writes claude in .claude/settings.json and codex in .codex/hooks.json
 ===== pm hook session-end --help
 usage: pm hook session-end [-h]

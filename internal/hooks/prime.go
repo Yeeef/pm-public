@@ -220,10 +220,12 @@ func Where(cwd *string) (string, error) {
 
 // Context is pm show under a header, cut at a line to capacity characters, or one line when it fails. It runs as the
 // starting session, with --refresh-inbox. A Claude Code hook's environment is its session's ($CLAUDE_CODE_SESSION_ID
-// is the input's session_id), messaging socket included. Any other is Codex's, whose hooks get no CODEX_* variables
-// and may inherit a Claude Code session's (Codex started from one): it runs as $CODEX_SESSION_ID, without the Claude
-// Code session's variables, so its needs never point at that session's inbox.
-func Context(cwd *string, session string, capacity int, wait time.Duration, waitText string, now func() time.Time) (string, error) {
+// is the input's session_id), messaging socket included. An Antigravity hook runs with $ANTIGRAVITY_CONVERSATION_ID
+// set to the payload's conversationId (and Claude Code / Codex variables stripped). Any other is Codex's, whose hooks
+// get no CODEX_* variables and may inherit a Claude Code session's (Codex started from one): it runs as
+// $CODEX_SESSION_ID, without the Claude Code or Antigravity session variables, so its needs never point at another
+// session's inbox.
+func Context(cwd *string, session, runtime string, capacity int, wait time.Duration, waitText string, now func() time.Time) (string, error) {
 	argv, err := self("show", "--refresh-inbox")
 	if err != nil {
 		return "", err
@@ -231,11 +233,16 @@ func Context(cwd *string, session string, capacity int, wait time.Duration, wait
 	var env []string
 	switch {
 	case session == "":
+	case runtime == "antigravity":
+		env = append(envWithout("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
+			"CODEX_SESSION_ID", "CODEX_THREAD_ID", sessionpkg.AntigravityEnv, sessionpkg.AntigravitySourceMetaEnv),
+			sessionpkg.AntigravityEnv+"="+session)
 	case os.Getenv("CLAUDE_CODE_SESSION_ID") == session:
-		env = os.Environ()
+		env = envWithout(sessionpkg.AntigravityEnv, sessionpkg.AntigravitySourceMetaEnv)
 	default:
 		env = append(envWithout("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
-			"CODEX_SESSION_ID", "CODEX_THREAD_ID"), "CODEX_SESSION_ID="+session)
+			"CODEX_SESSION_ID", "CODEX_THREAD_ID", sessionpkg.AntigravityEnv, sessionpkg.AntigravitySourceMetaEnv),
+			"CODEX_SESSION_ID="+session)
 	}
 	res, err := proc.Run(argv, proc.Options{Cwd: cwd, Env: env, Timeout: wait, TimeoutText: waitText})
 	if e := (*proc.Error)(nil); errors.As(err, &e) {
@@ -280,7 +287,7 @@ func rfindNewline(text []rune, end int) int {
 
 // State is pm prime --state: what pm init did and pm where, then pm show, all within Cap, so pm show gets what the
 // init and where lines leave and loses its last part first. trust, when set, gives a line to open it with.
-func State(cwd *string, session string, trust func(cwd string) string) (string, error) {
+func State(cwd *string, session, runtime string, trust func(cwd string) string) (string, error) {
 	start := time.Now()
 	said := make(chan string, 1) // trust's line, asked beside init and where, which take seconds of their own
 	if trust != nil && cwd != nil {
@@ -306,7 +313,7 @@ func State(cwd *string, session string, trust func(cwd string) string) (string, 
 		left = max(1.0, rest)
 	}
 	leftText := strconv.FormatFloat(left, 'f', -1, 64)
-	show, err := Context(cwd, session, Cap-utf8.RuneCountInString(first), time.Duration(left*float64(time.Second)),
+	show, err := Context(cwd, session, runtime, Cap-utf8.RuneCountInString(first), time.Duration(left*float64(time.Second)),
 		leftText, time.Now)
 	if err != nil {
 		return "", err
@@ -463,14 +470,21 @@ func CmdPrime(part Part, hookJSON bool, nouns []string, stdin io.Reader, stdout 
 			text = Subagent
 		} else {
 			var session string // only pm show reads it
-			if truthy(event["session_id"]) {
-				s, err := eventString(event, "session_id")
-				if err != nil {
-					return err
-				}
-				session = *s
+			runtime := ""
+			if isAntigravityEvent(event) {
+				runtime = "antigravity"
 			}
-			if text, err = State(cwd, session, part.Trust); err != nil {
+			for _, key := range []string{"session_id", "conversationId"} {
+				if truthy(event[key]) {
+					s, err := eventString(event, key)
+					if err != nil {
+						return err
+					}
+					session = *s
+					break
+				}
+			}
+			if text, err = State(cwd, session, runtime, part.Trust); err != nil {
 				return err
 			}
 			if !part.State {
@@ -479,6 +493,9 @@ func CmdPrime(part Part, hookJSON bool, nouns []string, stdin io.Reader, stdout 
 		}
 	}
 	if hookJSON {
+		if isAntigravityEvent(event) {
+			return writeJSON(stdout, antigravityContext(text))
+		}
 		name, ok := event["hook_event_name"].(string)
 		if !ok || name == "" {
 			name = "SessionStart"
@@ -521,10 +538,10 @@ func eventCwd(event Event) *string {
 	return nil
 }
 
-// sessionOf is the session whose mode the request rule follows: the hook input's session_id; run by hand, the
-// session that runs pm; "" (autopilot's rule) when neither names one.
+// sessionOf is the session whose mode the request rule follows: the hook input's session_id or conversationId; run by
+// hand, the session that runs pm; "" (autopilot's rule) when neither names one.
 func sessionOf(event Event, hookJSON bool) string {
-	if id, ok := event["session_id"].(string); ok && id != "" {
+	if id := eventSessionID(event); id != "" {
 		return id
 	}
 	if !hookJSON {

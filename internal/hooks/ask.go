@@ -101,9 +101,14 @@ func HookAsk(here string, runtime ask.Runtime, open OpenStore, stdin io.Reader, 
 	if cwd, ok := event["cwd"].(string); ok && cwd != "" {
 		dir = cwd
 	}
-	if runtime == ask.Codex {
+	switch runtime {
+	case ask.Claude:
+		err = askClaude(event, dir, open, stdout)
+	case ask.Codex:
 		err = askCodex(event, dir, open)
-	} else {
+	case ask.Antigravity:
+		return nil // Antigravity has no beside-dialog ask hook (PreToolUse blocks synchronously before UI)
+	default:
 		err = askClaude(event, dir, open, stdout)
 	}
 	if err != nil {

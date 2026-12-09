@@ -138,6 +138,8 @@ func toolCalls(entry map[string]any) ([]call, error) {
 		case "local_shell_call":
 			return []call{{input: dumps(payload["action"])}}, nil
 		}
+	case "PLANNER_RESPONSE":
+		return antigravityToolCalls(entry), nil
 	}
 	return nil, nil
 }
@@ -292,18 +294,23 @@ func (t *touches) scanLines(raw string) error {
 // StopReason is the block reason for this stop, or "" to let it through; what it lets through for an error it says on
 // stderr.
 func StopReason(event Event, stderr io.Writer) (string, error) {
-	if truthy(event["stop_hook_active"]) {
+	if isStopActive(event) {
 		return "", nil
 	}
 	cwd, err := eventString(event, "cwd")
 	if err != nil {
 		return "", err
 	}
-	if w, err := store.WorkspaceOf(*cwd); err != nil {
-		fmt.Fprintf(stderr, "pm hook stop: the records workspace cannot be read (%s); letting the stop through\n", err)
-		return "", nil
-	} else if w != nil {
-		return workspaceStopReason(*w, stderr), nil
+	if cwd != nil {
+		if w, err := store.WorkspaceOf(*cwd); err != nil {
+			fmt.Fprintf(stderr, "pm hook stop: the records workspace cannot be read (%s); letting the stop through\n", err)
+			return "", nil
+		} else if w != nil {
+			if reason := workspaceStopReason(*w, stderr); reason != "" {
+				return reason, nil
+			}
+			return antigravityWaitReason(event, cwd, stderr), nil
+		}
 	}
 	store, paths, perr := func() (string, []string, *proc.Error) {
 		store, err := StoreOf(cwd)
@@ -329,15 +336,11 @@ func StopReason(event Event, stderr io.Writer) (string, error) {
 		return "", nil //nolint:nilerr // the hook fails open on its own errors, named on stderr
 	}
 	if len(paths) == 0 {
-		return "", nil
+		return antigravityWaitReason(event, cwd, stderr), nil
 	}
 	var mine []string
 	readable := false
-	key := "transcript_path"
-	if truthy(event["agent_transcript_path"]) { // a subagent's stop: its own transcript
-		key = "agent_transcript_path"
-	}
-	if truthy(event[key]) {
+	if key := eventTranscriptKey(event); key != "" {
 		transcript, err := eventString(event, key)
 		if err != nil {
 			return "", err
@@ -351,10 +354,10 @@ func StopReason(event Event, stderr io.Writer) (string, error) {
 	if !readable {
 		fmt.Fprintf(stderr, "pm hook stop: no readable transcript, so the records this session touched are unknown; "+
 			"letting the stop through with %d uncommitted in %s\n", len(paths), store)
-		return "", nil
+		return antigravityWaitReason(event, cwd, stderr), nil
 	}
 	if len(mine) == 0 {
-		return "", nil
+		return antigravityWaitReason(event, cwd, stderr), nil
 	}
 	files := make([]string, len(mine))
 	for i, p := range mine {
@@ -430,6 +433,9 @@ func HookStop(stdin io.Reader, stdout, stderr io.Writer) error {
 	reason, err := StopReason(event, stderr)
 	if err != nil || reason == "" {
 		return err
+	}
+	if isAntigravityEvent(event) {
+		return writeJSON(stdout, continueFor(reason))
 	}
 	return writeJSON(stdout, blockFor(reason))
 }

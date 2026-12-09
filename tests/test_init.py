@@ -26,7 +26,7 @@ BEADS_HOOK = ("#!/usr/bin/env sh\n# --- BEGIN BEADS INTEGRATION v1.3.1 ---\n# be
               "# --- END BEADS INTEGRATION v1.3.1 ---\n")
 HOOKS = ".pm/hooks"  # an earlier pm's git hook files, which it pointed core.hooksPath at
 PM_FILES = [".pm/config.toml", ".pm/README.md", ".pm/.gitignore", ".claude/settings.json", ".codex/hooks.json",
-            ".codex/rules/pm.rules", ".codex/config.toml", ".gitignore"]
+            ".codex/rules/pm.rules", ".codex/config.toml", ".agents/hooks.json", ".gitignore"]
 # Codex's auto mode, which pm sets in the repo's .codex/config.toml (the pm-codex sprint 5's owner decision)
 CODEX_MODE = {"approval_policy": "on-request", "approvals_reviewer": "auto_review", "sandbox_mode": "workspace-write"}
 # the repo's own Codex config: a key of pm's set to the repo's own value, which pm keeps, and a table, so pm's keys go
@@ -50,6 +50,10 @@ CODEX_PM = {e: c for e, c in CLAUDE_PM.items() if e != "PermissionRequest"} | {
     "UserPromptSubmit": ["pm hook ask --runtime codex || exit 1"],
     "PostToolUse": ["pm hook ask --runtime codex || exit 1"],
     "Stop": ["pm hook owner-request --runtime codex || exit 1", "pm hook stop || exit 1"]}
+ANTIGRAVITY_PM = {
+    "SessionStart": [*RULES, "pm prime --state --hook-json", "pm prime --request-rule --hook-json"],
+    "Stop": ["pm hook owner-request --runtime antigravity || exit 1", "pm hook stop || exit 1"],
+}
 
 
 def section(name: str) -> str:
@@ -151,6 +155,9 @@ def test_init_bootstraps_a_brand_new_repo(new_repo: Path, tmp_path: Path):
     status = [h["statusMessage"] for g in codex["hooks"]["SessionStart"] for h in g["hooks"] if h["command"] in RULES]
     assert status == [f"Loading pm rules ({n} of {len(RULES)})" for n in range(1, len(RULES) + 1)]
     assert tomllib.loads((new_repo / ".codex/config.toml").read_text()) == CODEX_MODE
+    agy = json.loads((new_repo / ".agents/hooks.json").read_text())
+    assert set(agy) == {"pm"}
+    assert {e: [h["command"] for h in hs] for e, hs in agy["pm"].items()} == ANTIGRAVITY_PM
     assert (new_repo / ".gitignore").read_text() == GITIGNORE_BLOCK
     status = git(new_repo, "status", "--porcelain", "--untracked-files=all").split("\n")
     untracked = sorted(line[3:] for line in status

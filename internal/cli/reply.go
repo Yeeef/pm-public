@@ -1,14 +1,15 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"github.com/Yeeef/pm/internal/config"
 	"github.com/Yeeef/pm/internal/service"
 	"github.com/Yeeef/pm/internal/store"
 	"github.com/Yeeef/pm/internal/work"
-	"sort"
+	"os/signal"
 	"strconv"
-	"strings"
+	"syscall"
 )
 
 // noteAuthor is who a note pm writes is by: this session, else the owner at a shell.
@@ -93,59 +94,42 @@ func cmdReplyRead(e *env, p *Parsed) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var needs []work.Item
-	if ids := dedupe(p.Values["ids"]); ids != nil {
-		all, err := ws.Items()
-		if err != nil {
-			return "", err
-		}
-		byID := map[string]work.Item{}
-		for _, it := range all {
-			byID[it.ID] = it
-		}
-		for _, id := range ids {
-			it, ok := byID[id]
-			if !ok || it.Type != work.Need {
-				return "", refuse("%s is not a request to the owner (a need in the work store)", id)
-			}
-			needs = append(needs, it)
-		}
-	} else {
-		sid := currentSession()
+	ids := dedupe(p.Values["ids"])
+	sid := ""
+	if len(ids) == 0 {
+		sid = currentSession()
 		if sid == "" {
-			return "", refuse("name the requests to read: pm reply read <id>…; without %s or %s pm cannot tell "+
-				"which requests this session raised", sessionEnv, codexSessionEnv)
+			return "", refuse("name the requests to read: pm reply read <id>…; without %s, %s or %s pm cannot tell which requests this session raised", sessionEnv, codexSessionEnv, antigravitySessionEnv)
 		}
-		mine, err := ws.Needs(sid)
-		if err != nil {
-			return "", err
-		}
-		for _, it := range mine {
-			if it.Status != work.Closed { // open ones only
-				needs = append(needs, it)
-			}
-		}
-		sort.SliceStable(needs, func(i, j int) bool { return needs[i].ID < needs[j].ID })
 	}
 	texts := service.Texts{Main: store.MainOf(e.records), Remote: cfg.Remote, MainBranch: cfg.MainBranch}
-	var out, names []string
-	for i := range needs {
-		names = append(names, needs[i].ID)
-		text, mark := texts.Undelivered(&needs[i])
-		if text == "" {
-			continue
-		}
-		out = append(out, text)
-		if err := ws.UpdateNeed(needs[i].ID, *mark); err != nil {
-			return "", err
-		}
+	text, bad, err := service.ReadReplies(ws, ids, sid, texts)
+	if err != nil {
+		return "", err
 	}
-	if out == nil {
-		what := strings.Join(names, ", ")
-		if what == "" {
-			what = "any open request of this session"
-		}
-		return "nothing undelivered on " + what, nil
+	if bad != "" {
+		return "", refuse("%s is not a request to the owner (a need in the work store)", bad)
 	}
-	return strings.Join(out, "\n"), nil
+	return text, nil
+}
+
+// ---------------------------------------------------------------- pm reply wait
+
+func cmdReplyWait(e *env, _ *Parsed) (string, error) {
+	if _, err := store.CodeRoot(e.here, e.records); err != nil {
+		return "", err
+	}
+	cfg, err := config.Load(e.here)
+	if err != nil {
+		return "", err
+	}
+	sid := currentSession()
+	if sid == "" {
+		return "", refuse("no agent session: set %s, %s or %s so pm knows which session's requests to wait for", sessionEnv, codexSessionEnv, antigravitySessionEnv)
+	}
+	main := store.MainOf(e.records)
+	texts := service.Texts{Main: main, Remote: cfg.Remote, MainBranch: cfg.MainBranch}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return service.WaitReply(ctx, main, sid, texts, func() (work.Store, error) { return OpenWork(main) })
 }

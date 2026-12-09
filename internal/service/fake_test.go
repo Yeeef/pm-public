@@ -238,7 +238,17 @@ func (s *fakeStore) Answer(id, text, session string) error {
 	return nil
 }
 
-func (s *fakeStore) Needs(string) ([]work.Item, error)           { return nil, errUnused }
+func (s *fakeStore) Needs(session string) ([]work.Item, error) {
+	defer s.lock()()
+	var out []work.Item
+	for _, it := range s.w.items {
+		if it.Type == work.Need && it.Need != nil && it.Need.RaisedBy != nil && it.Need.RaisedBy.Session == session {
+			out = append(out, deep(it))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
 func (s *fakeStore) Create(work.New) (work.Item, error)          { return work.Item{}, errUnused }
 func (s *fakeStore) Edit(string, *string, *string) error         { return errUnused }
 func (s *fakeStore) SetResolution(string, work.Resolution) error { return errUnused }

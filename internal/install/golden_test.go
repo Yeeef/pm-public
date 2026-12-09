@@ -84,6 +84,23 @@ const userSettingsIndented = `{
 }
 `
 
+const userAntigravityHooksIndented = `{
+  "lint-checker": {
+    "PostToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./scripts/lint.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
+`
+
 func sp(s string) *string { return &s }
 
 var goldenTexts = map[string][]*string{
@@ -92,6 +109,8 @@ var goldenTexts = map[string][]*string{
 		sp("{\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n" +
 			"            \"command\": \"pm hook stop || exit 1\"\n          }\n        ]\n      }\n    ]\n  },\n  \"n\": 1.0,\n" +
 			"  \"big\": 100000000000000000000\n}\n")},
+	"antigravity": {nil, sp(""), sp("{}\n"), sp(userAntigravityHooksIndented), sp(`{"lint-checker": {}}` + "\n"),
+		sp("{not json"), sp("[]\n"), sp("{\n  \"pm\": []\n}\n")},
 	"hook": {nil, sp(""), sp("#!/usr/bin/env sh\n"), sp(beadsHook), sp(beadsHook + "\n# mine\necho done\n"),
 		sp(strings.TrimRight(beadsHook, "\n")), sp("#!/bin/sh\necho mine"),
 		sp(beadsHook + "# --- BEGIN PM v0.0.1 ---\npm hook git-pre-commit \"$@\" || exit $?\n# --- END PM ---\nmine\n"),
@@ -122,6 +141,8 @@ func kindOf(rel string) string {
 	switch rel {
 	case ".claude/settings.json", ".codex/hooks.json":
 		return "settings"
+	case AntigravityHooksRel:
+		return "antigravity"
 	case HooksRel + "/post-checkout", HooksRel + "/pre-commit":
 		return "hook"
 	case ".gitignore":

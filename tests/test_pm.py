@@ -2180,6 +2180,53 @@ def test_every_reply_is_pushed_into_the_session_that_asked(repo, served):
     refused(repo, "reply", "read", match=r"name the requests to read")
 
 
+@pytest.mark.integration
+def test_antigravity_reply_wait_delivers_site_reply_and_guards_stop(repo, served):
+    """An Antigravity session's needs store antigravity-wait; pm hook stop blocks once while no pm reply wait is
+    connected; once pm reply wait runs against wait.sock, Stop lets the session go idle, and posting a site reply wakes
+    pm reply wait, prints the reply, marks it delivered, and reports delivery on the site."""
+    env = dict(repo.env, ANTIGRAVITY_CONVERSATION_ID="ag-sess-1")
+    for k in ("CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "CODEX_THREAD_ID", "CLAUDE_CODE_MESSAGING_SOCKET"):
+        env.pop(k, None)
+    raised = subprocess.run([*PM, "decision", "need", "--title", "Cache?", "--sprint", "repo-demo.1", *NEED],
+                            cwd=repo.root, env=env, capture_output=True, text=True, check=False)
+    assert raised.returncode == 0, raised.stderr
+    assert "pm reply wait" in raised.stdout
+    assert repo.items()["repo-demo.1.3"]["need"]["raised_by"]["inbox"] == "antigravity-wait"
+
+    stop_payload = json.dumps({
+        "hookEventName": "Stop", "conversationId": "ag-sess-1", "cwd": str(repo.root),
+        "continuationActive": False, "executionNum": 0, "terminationReason": "NO_TOOL_CALL",
+    })
+    blocked = subprocess.run([*PM, "hook", "stop"], cwd=repo.root, env=env, input=stop_payload,
+                             capture_output=True, text=True, check=False)
+    assert blocked.returncode == 0, blocked.stderr
+    verdict = json.loads(blocked.stdout)
+    assert verdict["decision"] == "continue" and "pm reply wait" in verdict["reason"] and "repo-demo.1.3" in verdict["reason"]
+
+    waiter = subprocess.Popen([*PM, "reply", "wait"], cwd=repo.root, env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        def stop_allows():
+            r = subprocess.run([*PM, "hook", "stop"], cwd=repo.root, env=env, input=stop_payload,
+                               capture_output=True, text=True, check=False)
+            return r.returncode == 0 and r.stdout == ""
+
+        wait_for(stop_allows, "pm reply wait registered on wait.sock")
+        until_shown(lambda: load(f"{served}/"), lambda p: 'value="repo-demo.1.3"' in p, time.time())
+        assert post_reply(served, {"token": page_token(served), "id": "repo-demo.1.3", "text": "Use Redis."})[0] == 303
+        out, err = waiter.communicate(timeout=10)
+        assert waiter.returncode == 0, err
+        assert "pm: owner reply to decision repo-demo.1.3 (Cache?)" in out and "Use Redis." in out
+        wait_for(lambda: repo.items()["repo-demo.1.3"]["need"]["delivered"] == 1, "reply marked delivered")
+        until_shown(lambda: load(f"{served}/"), lambda p: "Use Redis." in p and "Reply saved" not in p
+                    and ("delivered to the agent&#x27;s session" in p or "delivered to the agent's session" in p), None)
+    finally:
+        if waiter.poll() is None:
+            waiter.terminate()
+            waiter.wait(timeout=5)
+
+
 REVIEWED_PR = "https://github.com/o/r/pull/7"
 REVIEW = {"pr": REVIEWED_PR, "sprints": ["repo-demo.1"], "focus": "f", "designs": []}
 
@@ -2647,23 +2694,28 @@ def test_day_summarize_asks_the_runtime_summary_runtime_names(repo):
     assert repo.root not in Path(call["cwd"]).parents and "{activity}" not in call["stdin"]
     assert len(calls("claude")) == asked
 
+    config.write_text(base + 'summary_runtime = "antigravity"\n')
+    res = repo.pm("day", "summarize")
+    assert res.returncode == 0, res.stdout + res.stderr
+
     config.write_text(base + 'summary_runtime = "gpt"\n')
     res = repo.pm("day", "summarize")
-    assert res.returncode != 0 and 'summary_runtime is "gpt"; set it to one of claude, codex' in res.stdout + res.stderr
+    assert res.returncode != 0 and 'summary_runtime is "gpt"; set it to one of claude, codex, antigravity' in res.stdout + res.stderr
     config.write_text(base)
 
 
 def test_interactive_and_autopilot_set_the_mode_of_the_session_that_runs_them(repo):
     """pm interactive writes the session's mode file in the main checkout, from a worktree too, and pm autopilot removes
-    it, for a Claude Code session and a Codex one alike; each then prints the request rule of the mode it set.
+    it, for Claude Code, Codex and Antigravity sessions alike; each then prints the request rule of the mode it set.
     Autopilot in autopilot changes nothing and says so, and with no session in the environment both refuse."""
     modes, tree = repo.root / ".pm/run/sessions", repo.worktree("wt")
     rule = {m: (CHECKOUT / f"prompts/request_rule_{m}.txt").read_text().strip() for m in ("autopilot", "interactive")}
     inter = f"\n\n# Asking the owner: this session is in interactive mode\n\n{rule['interactive']}\n"
     auto = f"\n\n# Asking the owner: this session is in autopilot\n\n{rule['autopilot']}\n"
     saved = repo.env
-    none = {"CLAUDE_CODE_SESSION_ID": "", "CODEX_SESSION_ID": "", "CODEX_THREAD_ID": ""}
-    for env, sid in (({"CLAUDE_CODE_SESSION_ID": "cl-1"}, "cl-1"), ({"CODEX_SESSION_ID": "cx-root"}, "cx-root")):
+    none = {"CLAUDE_CODE_SESSION_ID": "", "CODEX_SESSION_ID": "", "CODEX_THREAD_ID": "", "ANTIGRAVITY_CONVERSATION_ID": ""}
+    for env, sid in (({"CLAUDE_CODE_SESSION_ID": "cl-1"}, "cl-1"), ({"CODEX_SESSION_ID": "cx-root"}, "cx-root"),
+                     ({"ANTIGRAVITY_CONVERSATION_ID": "ag-1"}, "ag-1")):
         repo.env = {**saved, **none, **env}
         res = repo.pm("interactive", cwd=tree)
         assert res.returncode == 0 and res.stdout == (f"session {sid} is in interactive mode: the owner-request check "
@@ -2677,8 +2729,8 @@ def test_interactive_and_autopilot_set_the_mode_of_the_session_that_runs_them(re
     repo.env = {**saved, **none}
     for command in ("interactive", "autopilot"):
         res = repo.pm(command)
-        assert res.returncode == 1 and res.stderr == ("error: no agent session: neither CLAUDE_CODE_SESSION_ID nor "
-                                                      "CODEX_THREAD_ID is set, so there is no session to set the mode "
-                                                      "of\n"), res.stderr
+        assert res.returncode == 1 and res.stderr == ("error: no agent session: none of CLAUDE_CODE_SESSION_ID, "
+                                                      "CODEX_THREAD_ID or ANTIGRAVITY_CONVERSATION_ID is set, so there "
+                                                      "is no session to set the mode of\n"), res.stderr
     assert list(modes.iterdir()) == []
     repo.env = saved

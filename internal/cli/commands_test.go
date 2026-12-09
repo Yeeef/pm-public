@@ -106,6 +106,7 @@ func TestAnAbbreviatedOptionIsRefused(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "cl")
 	t.Setenv("CODEX_SESSION_ID", "")
 	t.Setenv("CODEX_THREAD_ID", "")
+	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "")
 	for _, tt := range []struct {
 		argv []string
 		msg  string

@@ -228,6 +228,12 @@ func pushBlocked(n *work.Item) string {
 			return noCodex(why)
 		}
 	}
+	if session.IsAntigravityInbox(rb.Inbox) {
+		if !SessionLive(rb.Session) {
+			return "not running: the session that asked has ended"
+		}
+		return "no push: the Antigravity session has no pm reply wait running; pm show flags the reply and pm reply read prints it"
+	}
 	return ""
 }
 
@@ -295,6 +301,24 @@ func (s *server) pushUndelivered(id string) (string, error) {
 	text, mark := s.texts.Undelivered(&n)
 	if text == "" {
 		return "nothing to deliver", nil
+	}
+	if rb := n.Need.RaisedBy; rb != nil && session.IsAntigravityInbox(rb.Inbox) {
+		host, err := Hostname()
+		if err != nil {
+			return "", err
+		}
+		if rb.Host != host {
+			where := rb.Host
+			if where == "" {
+				where = "an unknown host"
+			}
+			return "not running: the session's inbox is on " + where + ", not this machine", nil
+		}
+		if s.sessionWaiting(rb.Session) {
+			// The waiting `pm reply wait` wakes on the next snapshot (poked right after writeReply/merge) and marks
+			// delivered once it prints the reply, so the reply is never marked delivered before reaching the session.
+			return "delivered", nil
+		}
 	}
 	if why := PushInbox(&n, text); why != "" {
 		return why, nil

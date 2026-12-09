@@ -789,3 +789,34 @@ def test_codex_user_prompt_submit_closes_the_open_question_with_the_prompt(repo)
     assert (q["status"], q["resolution"], q["comments"][-1]["text"]) == ("closed", "answered", "Red, thanks")
     codex_types(repo, "and another thing")
     assert repo.items()[nid]["comments"] == q["comments"]
+
+
+def test_antigravity_session_start_and_stop_hooks(repo, tmp_path):
+    """Antigravity hooks send camelCase payloads (conversationId, transcriptPath, hookEventName, executionNum) and
+    expect injectSteps on SessionStart and decision=continue on Stop (with executionNum > 0 stopping loops)."""
+    event = hook_payload("antigravity", "SessionStart", session="ag-1", cwd=str(repo.root),
+                         transcript=str(tmp_path / "t.jsonl"))
+    res = run(rules_cmd(1), event, repo.env, repo.root)
+    assert res.returncode == 0, res.stderr
+    steps = json.loads(res.stdout)["injectSteps"]
+    assert len(steps) == 1 and steps[0]["systemMessage"]["systemMessage"] == chunks()[0]
+
+    # Uncommitted record touched in an Antigravity PLANNER_RESPONSE triggers decision=continue once.
+    target = repo.store / "docs/2026-10-01-agy.md"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("# Draft\n")
+    tr = tmp_path / "transcript_full.jsonl"
+    tr.write_text(json.dumps({
+        "step_index": 1, "type": "PLANNER_RESPONSE",
+        "tool_calls": [{"name": "write_file", "args": {"Path": json.dumps(str(target))}}],
+    }) + "\n")
+    stop = hook_payload("antigravity", "Stop", session="ag-1", cwd=str(repo.root), transcript=str(tr))
+    res = run(STOP, stop, repo.env, repo.root)
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout)
+    assert out["decision"] == "continue" and "docs/2026-10-01-agy.md" in out["reason"]
+
+    # executionNum > 0 (Antigravity CLI 1.5.20's continuation signal) lets the stop through.
+    stop["executionNum"] = 1
+    res = run(STOP, stop, repo.env, repo.root)
+    assert res.returncode == 0 and res.stdout == "", res.stderr

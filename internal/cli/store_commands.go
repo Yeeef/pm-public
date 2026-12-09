@@ -480,7 +480,7 @@ func taskEdit(c *storeCall) error {
 func taskRelease(c *storeCall) error {
 	id := c.args[0]
 	if c.session == "" {
-		return errors.New("no session to release for: $CLAUDE_CODE_SESSION_ID and $CODEX_THREAD_ID are unset")
+		return errors.New("no session to release for: $CLAUDE_CODE_SESSION_ID, $CODEX_THREAD_ID and $ANTIGRAVITY_CONVERSATION_ID are unset")
 	}
 	if _, err := c.item(id, work.Task); err != nil {
 		return err

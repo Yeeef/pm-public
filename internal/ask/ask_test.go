@@ -140,10 +140,35 @@ func TestAFailureNamesTheRuntimeAndItsWords(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 	t.Setenv("PATH", t.TempDir())
-	for _, r := range []Runtime{Claude, Codex} {
+	for _, r := range []Runtime{Claude, Codex, Antigravity} {
 		if _, err := Ask(r, Call{Prompt: "p", Timeout: time.Second}); err == nil ||
-			err.Error() != string(r)+" is not installed or not on PATH" {
+			err.Error() != r.Binary()+" is not installed or not on PATH" {
 			t.Errorf("%s: got %v", r, err)
 		}
+	}
+}
+
+func TestAntigravityRunsFromTempDirWithoutParentSessionEnv(t *testing.T) {
+	log := t.TempDir()
+	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "parent-conv")
+	t.Setenv("ANTIGRAVITY_SOURCE_METADATA", `{"conversationId":"parent-conv"}`)
+	fake(t, "agy", `pwd > "`+log+`/cwd"; printf '%s\0' "$@" > "`+log+`/args"; env | grep ^ANTIGRAVITY_ > "`+log+`/env" || true; echo ' {"items": []} '`)
+	got, err := Ask(Antigravity, Call{System: "You judge.", Prompt: "REPLY: hi", Timeout: 10 * time.Second})
+	if err != nil || got != `{"items": []}` {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	args := strings.Split(strings.TrimSuffix(read(t, filepath.Join(log, "args")), "\x00"), "\x00")
+	for _, want := range [][]string{{"--model", "gemini-3.8-flash-low"}, {"--disable-slash-commands"},
+		{"--output-format", "text"}, {"-p", "You judge.\n\nREPLY: hi"}} {
+		if !containsRun(args, want) {
+			t.Errorf("args %q lack %q", args, want)
+		}
+	}
+	if gotEnv := strings.TrimSpace(read(t, filepath.Join(log, "env"))); gotEnv != "" {
+		t.Errorf("ANTIGRAVITY_* env leaked: %q", gotEnv)
+	}
+	cwd := strings.TrimSpace(read(t, filepath.Join(log, "cwd")))
+	if !strings.HasPrefix(filepath.Base(cwd), "pm-ask-") {
+		t.Errorf("ran in %s, not a pm-ask temp dir", cwd)
 	}
 }

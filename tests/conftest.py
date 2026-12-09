@@ -74,6 +74,7 @@ FAKE_SCHED = Path(__file__).resolve().parent / "fake_sched.py"
 NO_RELEASE_API = "http://127.0.0.1:9/no-release-api"
 FAKE_CLAUDE = Path(__file__).resolve().parent / "fake_claude.py"
 FAKE_CODEX = Path(__file__).resolve().parent / "fake_codex.py"
+FAKE_AGY = Path(__file__).resolve().parent / "fake_agy.py"
 
 # What pm prime prints, written out from the design (the pm rules' hook chunks), not taken from pm's code: prime.md and
 # the noun list, cut at RULE_STARTS into chunks of at most CAP characters (Claude Code passes a hook's
@@ -371,7 +372,7 @@ def fake_env(tmp: Path, base) -> dict[str, str]:
     if not bindir.exists():
         bindir.mkdir()
         # each runs with this interpreter, whatever python3 the PATH a unit gets holds
-        for tool, script in (("gh", FAKE_GH), ("claude", FAKE_CLAUDE), ("codex", FAKE_CODEX),
+        for tool, script in (("gh", FAKE_GH), ("claude", FAKE_CLAUDE), ("codex", FAKE_CODEX), ("agy", FAKE_AGY),
                              ("launchctl", FAKE_SCHED), ("systemctl", FAKE_SCHED), ("crontab", FAKE_SCHED)):
             (bindir / tool).write_text(f'#!/bin/sh\nFAKE_TOOL={tool} exec "{sys.executable}" "{script}" "$@"\n')
             (bindir / tool).chmod(0o755)
@@ -379,16 +380,18 @@ def fake_env(tmp: Path, base) -> dict[str, str]:
         (tmp / "home/.local/bin/pm").symlink_to(PM[0])
         (tmp / "gh.json").write_text("{}")
         (tmp / "issues.json").write_text(json.dumps(ISSUES))
-    # a test names its session itself, and its transcripts live under tmp/claude, not the user's
+    # a test names its session itself, and its transcripts live under tmp/, not the user's
     base = {k: v for k, v in base.items() if k not in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID",
                                                          "CODEX_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
-                                                         "GH_TOKEN")}
+                                                         "GH_TOKEN") and not k.startswith("ANTIGRAVITY_")}
     return dict(base, PATH=f"{bindir}{os.pathsep}{tmp / 'home/.local/bin'}{os.pathsep}{base['PATH']}",
                 FAKE_GH_STATE=str(tmp / "gh.json"), CODEX_HOME=str(tmp / "codex"),
-                CLAUDE_CONFIG_DIR=str(tmp / "claude"), HOME=str(tmp / "home"), XDG_CONFIG_HOME=str(tmp / "home/.config"),
+                CLAUDE_CONFIG_DIR=str(tmp / "claude"), ANTIGRAVITY_APP_DATA_DIR=str(tmp / "antigravity"),
+                HOME=str(tmp / "home"), XDG_CONFIG_HOME=str(tmp / "home/.config"),
                 XDG_DATA_HOME=str(tmp / "home/.local/share"),
                 FAKE_SCHED_LOG=str(tmp / "sched.log"), FAKE_SCHED_STATE=str(tmp / "sched.json"),
-                FAKE_CLAUDE_LOG=str(tmp / "claude.log"), FAKE_CODEX_LOG=str(tmp / "codex.log"), FAKE_CODEX_APP_LOG=str(tmp / "codex-app.log"),
+                FAKE_CLAUDE_LOG=str(tmp / "claude.log"), FAKE_CODEX_LOG=str(tmp / "codex.log"),
+                FAKE_AGY_LOG=str(tmp / "agy.log"), FAKE_CODEX_APP_LOG=str(tmp / "codex-app.log"),
                 # pm doctor reads the latest release from GitHub's API: no test reaches it (port 9 refuses at once)
                 PM_RELEASE_API=NO_RELEASE_API, **UV_DIRS)
 

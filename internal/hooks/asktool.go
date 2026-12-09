@@ -16,11 +16,16 @@ import (
 // the session's open needs, so a sentence asking the same thing matches one, and any other ask still blocks.
 
 // askTools are the ask tools' names, as the transcripts record a call: Claude Code's tool_use name, Codex's
-// function_call name.
-var askTools = map[string]bool{"AskUserQuestion": true, "request_user_input": true, "request_user_input_async": true}
+// function_call name, and Antigravity's tool_calls name.
+var askTools = map[string]bool{
+	"AskUserQuestion":          true,
+	"request_user_input":       true,
+	"request_user_input_async": true,
+	"ask_question":             true,
+}
 
 // toolQuestion is one question of an ask tool's input: AskUserQuestion's and request_user_input's question (with a
-// header), request_user_input_async's title.
+// header), request_user_input_async's title, or Antigravity's ask_question question.
 type toolQuestion struct{ Question, Title, Header string }
 
 // text is the question's first field that is not blank, as asked: Claude Code keys AskUserQuestion's answers by it.
@@ -33,7 +38,8 @@ func (q toolQuestion) text() string {
 	return ""
 }
 
-// transcriptLine is one line of a Claude Code transcript or a Codex rollout, as far as ToolAsks reads it.
+// transcriptLine is one line of a Claude Code transcript, a Codex rollout, or an Antigravity transcript, as far as
+// ToolAsks reads it.
 type transcriptLine struct {
 	Type    string `json:"type"`
 	IsMeta  bool   `json:"isMeta"`
@@ -45,12 +51,17 @@ type transcriptLine struct {
 		Name      string `json:"name"`
 		Arguments string `json:"arguments"`
 	} `json:"payload"`
+	ToolCalls []struct {
+		Name string                     `json:"name"`
+		Args map[string]json.RawMessage `json:"args"`
+	} `json:"tool_calls"`
 }
 
 // ToolAsks is the questions the session asked with its ask tool in its last turn, read from its transcript (a Claude
-// Code session's JSONL or a Codex rollout): the calls after the turn's start, which is the last prompt of the user in
-// Claude Code and the last turn_context in Codex. None when the transcript cannot be read: then every ask is judged.
-// Lines that cannot start a turn or hold an ask call are not parsed.
+// Code session's JSONL, a Codex rollout, or an Antigravity transcript): the calls after the turn's start, which is the
+// last prompt of the user in Claude Code, the last turn_context in Codex, and the last USER_INPUT in Antigravity. None
+// when the transcript cannot be read: then every ask is judged. Lines that cannot start a turn or hold an ask call are
+// not parsed.
 func ToolAsks(transcript string) []string {
 	f, err := os.Open(transcript)
 	if err != nil {
@@ -62,7 +73,9 @@ func ToolAsks(transcript string) []string {
 	for {
 		line, err := r.ReadString('\n')
 		if strings.Contains(line, `"turn_context"`) || strings.Contains(line, `"user"`) ||
-			strings.Contains(line, "AskUserQuestion") || strings.Contains(line, "request_user_input") {
+			strings.Contains(line, `"USER_INPUT"`) ||
+			strings.Contains(line, "AskUserQuestion") || strings.Contains(line, "request_user_input") ||
+			strings.Contains(line, "ask_question") {
 			var e transcriptLine
 			if json.Unmarshal([]byte(line), &e) == nil {
 				if turnStart(e) {
@@ -80,10 +93,10 @@ func ToolAsks(transcript string) []string {
 	}
 }
 
-// turnStart is whether the line starts a turn: Codex's turn_context, or a prompt of the user in Claude Code (a user
-// message with text, not a tool result or a message Claude Code adds itself).
+// turnStart is whether the line starts a turn: Codex's turn_context, Antigravity's USER_INPUT, or a prompt of the user
+// in Claude Code (a user message with text, not a tool result or a message Claude Code adds itself).
 func turnStart(e transcriptLine) bool {
-	if e.Type == "turn_context" {
+	if e.Type == "turn_context" || e.Type == "USER_INPUT" {
 		return true
 	}
 	if e.Type != "user" || e.IsMeta {
@@ -129,6 +142,27 @@ func toolCallAsks(e transcriptLine) []string {
 		}
 	case e.Type == "response_item" && e.Payload.Type == "function_call" && askTools[e.Payload.Name]:
 		inputs = append(inputs, json.RawMessage(e.Payload.Arguments))
+	case e.Type == "PLANNER_RESPONSE":
+		for _, tc := range e.ToolCalls {
+			if !askTools[tc.Name] {
+				continue
+			}
+			rawQ, ok := tc.Args["questions"]
+			if !ok {
+				continue
+			}
+			// Antigravity stores each tool_calls arg value as a JSON-encoded string (e.g. "[{\"question\":...}]").
+			var s string
+			if json.Unmarshal(rawQ, &s) == nil {
+				rawQ = json.RawMessage(s)
+			}
+			wrapped, err := json.Marshal(struct {
+				Questions json.RawMessage `json:"questions"`
+			}{Questions: rawQ})
+			if err == nil {
+				inputs = append(inputs, wrapped)
+			}
+		}
 	}
 	var out []string
 	for _, in := range inputs {

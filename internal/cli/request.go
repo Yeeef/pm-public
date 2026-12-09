@@ -48,6 +48,11 @@ func deliveryHint(id string) string {
 			"starts a turn with it when idle; if the session has ended by then, pm show flags it for the next one, "+
 			"which reads it with pm reply read %s", id)
 	}
+	if session.IsAntigravityInbox(inbox) {
+		return fmt.Sprintf("run `pm reply wait` as a background command (WaitMsBeforeAsync: 500) so the owner's "+
+			"reply or PR merge wakes this session immediately; if the session has ended by then, pm show flags it "+
+			"for the next one, which reads it with pm reply read %s", id)
+	}
 	if inbox != "" {
 		return fmt.Sprintf("the pm service pushes the owner's reply into this session; if the session has ended by "+
 			"then, pm show flags it for the next one, which reads it with pm reply read %s", id)

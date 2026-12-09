@@ -61,8 +61,8 @@ var tree = &command{
 			Subs: []*command{
 				{
 					Name:        "summarize",
-					Help:        "generate today's Today summary with claude -p or codex exec (summary_runtime); the pm service runs it",
-					Description: "Summarize today's activity (what the day page shows, plus the records committed today) into records/days/<today>.summary.json, committed on the records branch; the day page shows it as Today, labelled with the time it was generated. It asks the runtime that summary_runtime in .pm/config.toml names: claude (the default) runs claude -p --model claude-haiku-5-5, codex runs codex exec --model gpt-5.6-luna; each runs from an empty temp directory with no hooks, no project instructions and no saved session, for at most 180s. Set summary_runtime = \"codex\" in a repo whose machines have Codex and not Claude Code. Skips when nothing happened today or the activity's digest is unchanged since the last summary. Fails, writing nothing, when the runtime's CLI is missing, fails or times out; it never falls back to the other runtime. The pm service runs it every 10 minutes.",
+					Help:        "generate today's Today summary with claude -p, codex exec or agy -p (summary_runtime); the pm service runs it",
+					Description: "Summarize today's activity (what the day page shows, plus the records committed today) into records/days/<today>.summary.json, committed on the records branch; the day page shows it as Today, labelled with the time it was generated. It asks the runtime that summary_runtime in .pm/config.toml names: claude (the default) runs claude -p --model claude-haiku-5-5, codex runs codex exec --model gpt-5.6-luna, antigravity runs agy -p --model gemini-3.8-flash-low; each runs from an empty temp directory with no hooks, no project instructions and no saved session, for at most 180s. Set summary_runtime = \"codex\" or \"antigravity\" in a repo whose machines have that runtime and not Claude Code. Skips when nothing happened today or the activity's digest is unchanged since the last summary. Fails, writing nothing, when the runtime's CLI is missing, fails or times out; it never falls back to another runtime. The pm service runs it every 10 minutes.",
 					Args: []arg{
 						{Flags: []string{"--dry-run"}, Dest: "dry_run", Kind: switchOn, Help: "print the summary it would write; write nothing"},
 					},
@@ -214,10 +214,15 @@ var tree = &command{
 				{
 					Name:        "read",
 					Help:        "print the owner's replies and reviews' merges that did not reach your session",
-					Description: "Print the requests' site replies not yet delivered and their reviews' PR merges not yet reported, with what to do next, and mark them delivered; it does not wait. The pm service pushes each reply and merge into the inbox of the session that raised the request when it can; what it could not deliver (the session had ended, or has no inbox) waits here and is flagged by pm show. Without ids, this session's open requests ($CLAUDE_CODE_SESSION_ID or $CODEX_SESSION_ID, as pm task claim takes it); with ids, those, closed ones too.",
+					Description: "Print the requests' site replies not yet delivered and their reviews' PR merges not yet reported, with what to do next, and mark them delivered; it does not wait. The pm service pushes each reply and merge into the inbox of the session that raised the request when it can; what it could not deliver (the session had ended, or has no inbox) waits here and is flagged by pm show. Without ids, this session's open requests ($CLAUDE_CODE_SESSION_ID, $CODEX_SESSION_ID or $ANTIGRAVITY_CONVERSATION_ID, as pm task claim takes it); with ids, those, closed ones too.",
 					Args: []arg{
 						{Dest: "ids", Metavar: []string{"ID"}, Arity: many, Kind: value, Help: "a decision need, action or review (default: this session's)"},
 					},
+				},
+				{
+					Name:        "wait",
+					Help:        "wait for an owner reply or PR merge on any open request of this session, then print it",
+					Description: "Block on the pm service's wait socket until any open request raised by this session has an undelivered site reply or an unreported PR merge, then print it and mark it delivered (as pm reply read does). Designed to run as a background command in Antigravity, where a finishing background command wakes an idle session. Uses $CLAUDE_CODE_SESSION_ID, $CODEX_SESSION_ID or $ANTIGRAVITY_CONVERSATION_ID.",
 				},
 				{
 					Name: "add",
@@ -480,7 +485,7 @@ var tree = &command{
 				{
 					Name:        "claim",
 					Help:        "claim a task for this agent session",
-					Description: "Claim an open task: make the session (--session, else $CLAUDE_CODE_SESSION_ID or Codex's $CODEX_SESSION_ID, else its $CODEX_THREAD_ID's root thread; with both runtimes' set, that of the nearest Claude Code or Codex process pm runs under) its holder, with the time. Refuses when another live session holds it: one whose transcript was written in the last 30 minutes. A subagent shares its session's id, so it may claim what its session holds. Refuses in the main checkout, since agents change code only in a worktree of their own, and says how to make one. On the session's first claim in the task's sprint (no other task there held or closed by it; for a task directly under a project, in the project), prints the design pages the sprint's record, then the project's, list: slug, title and link, or missing for a slug no design page has; last, the line prior work: pm search <topic>.",
+					Description: "Claim an open task: make the session (--session, else $CLAUDE_CODE_SESSION_ID, Codex's $CODEX_SESSION_ID or $CODEX_THREAD_ID's root thread, or Antigravity's $ANTIGRAVITY_CONVERSATION_ID's root conversation; with more than one runtime's set, that of the nearest Claude Code, Codex or Antigravity process pm runs under) its holder, with the time. Refuses when another live session holds it: one whose transcript was written in the last 30 minutes. A subagent shares its session's id, so it may claim what its session holds. Refuses in the main checkout, since agents change code only in a worktree of their own, and says how to make one. On the session's first claim in the task's sprint (no other task there held or closed by it; for a task directly under a project, in the project), prints the design pages the sprint's record, then the project's, list: slug, title and link, or missing for a slug no design page has; last, the line prior work: pm search <topic>.",
 					Args: []arg{
 						{Dest: "task_id", Required: true, Kind: value, Help: "the task's id"},
 						{Flags: []string{"--session"}, Dest: "session", Metavar: []string{"ID"}, Kind: value, Help: "the session to record; default: this session's id from the environment"},
@@ -742,7 +747,7 @@ var tree = &command{
 				{Flags: []string{"--state"}, Dest: "part", Kind: switchTo, Constant: "state", Group: 1, Help: "only pm init, pm where and pm show, cut at a line to 10,000 characters: the last SessionStart hook; in a Codex session it opens with a line naming the pm hooks Codex skips, untrusted or changed since trusted (codex app-server, asked again only when .codex/hooks.json or your Codex trust changed)"},
 				{Flags: []string{"--request-rule"}, Dest: "part", Kind: switchTo, Constant: "request-rule", Group: 1, Help: "only the rule for asking the owner in the session's mode (autopilot, or interactive: pm interactive --help), under a heading naming it, read from the hook input's session_id (run by hand, this session's), autopilot's when the mode cannot be read: its own SessionStart hook, beside the rules chunks, never on SubagentStart"},
 				{Flags: []string{"--subagent"}, Dest: "part", Kind: switchTo, Constant: "subagent", Group: 1, Help: "only pm's git rule for agents, one line: the last SubagentStart hook, beside the rules chunks"},
-				{Flags: []string{"--hook-json"}, Dest: "hook_json", Kind: switchOn, Help: "read the SessionStart or SubagentStart input on stdin and print the hook's JSON envelope, as Claude Code and Codex read it"},
+				{Flags: []string{"--hook-json"}, Dest: "hook_json", Kind: switchOn, Help: "read the SessionStart or SubagentStart input on stdin and print the hook's JSON envelope, as Claude Code, Codex and Antigravity read it"},
 			},
 		},
 		{
@@ -758,9 +763,9 @@ var tree = &command{
 				{
 					Name:        "owner-request",
 					Help:        "Stop: block once while the reply asks the owner for something no open need or action of this session covers",
-					Description: "Stop: block once while the reply asks the owner for something no open need or action of this session covers. In a session in interactive mode (pm interactive --help) it lets every stop through without the judge. A small model on the session's own runtime judges the reply: Claude Haiku through claude -p for Claude Code, gpt-5.6-luna through codex exec for Codex, each run from an empty temp directory with no hooks, no project instructions and no saved session. Each runtime's hook entry names its runtime; pm never guesses it. When the check cannot run (the runtime's CLI is missing, fails or times out), it exits 1 with the cause on stderr: Claude Code shows it, Codex lets the stop through.",
+					Description: "Stop: block once while the reply asks the owner for something no open need or action of this session covers. In a session in interactive mode (pm interactive --help) it lets every stop through without the judge. A small model on the session's own runtime judges the reply: Claude Haiku through claude -p for Claude Code, gpt-5.6-luna through codex exec for Codex, gemini-3.8-flash-low through agy -p for Antigravity, each run from an empty temp directory with no hooks, no project instructions and no saved session. Each runtime's hook entry names its runtime; pm never guesses it. When the check cannot run (the runtime's CLI is missing, fails or times out), it exits 1 with the cause on stderr: Claude Code shows it, Codex and Antigravity let the stop through.",
 					Args: []arg{
-						{Flags: []string{"--runtime"}, Dest: "runtime", Choices: ask.Runtimes, Kind: value, Help: "the session's runtime, which the judge runs on; pm init writes claude in .claude/settings.json and codex in .codex/hooks.json (default: claude, as an entry written before this flag)"},
+						{Flags: []string{"--runtime"}, Dest: "runtime", Choices: ask.Runtimes, Kind: value, Help: "the session's runtime, which the judge runs on; pm init writes claude in .claude/settings.json, codex in .codex/hooks.json and antigravity in .agents/hooks.json (default: claude, as an entry written before this flag)"},
 					},
 				},
 				{

@@ -80,6 +80,7 @@ func TestCodexRootMapsASubagentThreadToItsRootThread(t *testing.T) {
 func TestCurrentSessionOfACodexSubagentIsItsRootThread(t *testing.T) {
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "")
 	t.Setenv("CODEX_SESSION_ID", "") // an earlier Codex sets only the thread's id
 	t.Setenv("CODEX_THREAD_ID", childThread)
 	rollout(t, rootThread, "", map[string]any{"session_id": rootThread})

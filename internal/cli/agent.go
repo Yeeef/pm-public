@@ -255,9 +255,10 @@ func (r *repo) apply(writes []store.Write, message, prefix string) (string, erro
 // ---------------------------------------------------------------- sessions and holders
 
 const (
-	sessionEnv      = session.ClaudeEnv
-	codexSessionEnv = session.CodexThreadEnv
-	liveWindow      = int(session.LiveWindow / time.Second) // seconds, as refusals name it
+	sessionEnv            = session.ClaudeEnv
+	codexSessionEnv       = session.CodexThreadEnv
+	antigravitySessionEnv = session.AntigravityEnv
+	liveWindow            = int(session.LiveWindow / time.Second) // seconds, as refusals name it
 )
 
 func homeDir() string {

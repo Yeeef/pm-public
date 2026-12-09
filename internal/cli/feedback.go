@@ -21,7 +21,7 @@ func feedbackDoc(recs []*records.Record) *records.Record {
 }
 
 func noSession() error {
-	return refuse("no agent session: neither %s nor %s is set; name one with --session", sessionEnv, codexSessionEnv)
+	return refuse("no agent session: none of %s, %s or %s is set; name one with --session", sessionEnv, codexSessionEnv, antigravitySessionEnv)
 }
 
 func cmdFeedbackAdd(e *env, p *Parsed) (string, error) {

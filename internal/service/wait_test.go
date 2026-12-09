@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Yeeef/pm/internal/item"
+	"github.com/Yeeef/pm/internal/session"
 	"github.com/Yeeef/pm/internal/work"
 )
 
@@ -125,5 +126,104 @@ func TestAWaitFailsWhenTheServiceStopsAndAnswersFromTheNextOne(t *testing.T) {
 	serve(t, newFakeWork(closed), main)
 	if err := returned(t, waiting(context.Background(), main)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func antigravityNeed(id, sid string, host string) work.Item {
+	return work.Item{
+		ID: id, Type: work.Need, Parent: "p-1.2", Status: work.Open, Title: "Pick cache",
+		Need: &work.NeedInfo{
+			Kind:     work.Decision,
+			RaisedBy: &work.RaisedBy{Session: sid, Inbox: session.AntigravityInbox, Host: host},
+		},
+	}
+}
+
+// TestSessionWaitTracksWaiterAndWakesOnReply: GET /session?id= tracks connected waiters via ?check=1, lets
+// pushUndelivered report "delivered" to the site card without prematurely marking delivered, and wakes as soon as
+// the site reply is stored; WaitReply prints the reply and marks it delivered.
+func TestSessionWaitTracksWaiterAndWakesOnReply(t *testing.T) {
+	host, err := Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newFakeWork(antigravityNeed("p-1.2.1", "ag-s1", host))
+	s := serve(t, w, "", func(*Deps) { ServeCheck = time.Hour })
+	tok := s.token()
+
+	if waiting, ok := SessionWaiting(context.Background(), s.main, "ag-s1"); !ok || waiting {
+		t.Fatalf("before waiter: waiting=%v ok=%v, want false, true", waiting, ok)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct {
+		text string
+		err  error
+	}, 1)
+	go func() {
+		txt, err := WaitReply(ctx, s.main, "ag-s1", Texts{Main: s.main, Remote: "origin", MainBranch: "main"}, w.Open)
+		done <- struct {
+			text string
+			err  error
+		}{txt, err}
+	}()
+
+	eventually(t, "waiter registered on wait.sock", func() bool {
+		waiting, ok := SessionWaiting(context.Background(), s.main, "ag-s1")
+		return ok && waiting
+	})
+
+	form := url.Values{"token": {tok}, "id": {"p-1.2.1"}, "rid": {"r-ag-1"}, "text": {"Use Redis"}}
+	if code, _, body := s.post(form, ""); code != 303 {
+		t.Fatalf("POST: %d %s", code, body)
+	}
+	select {
+	case res := <-done:
+		if res.err != nil {
+			t.Fatalf("WaitReply: %v", res.err)
+		}
+		if !strings.Contains(res.text, "Use Redis") || !strings.Contains(res.text, "p-1.2.1") {
+			t.Errorf("WaitReply text = %q", res.text)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("WaitReply did not wake within 5 s")
+	}
+	if n := w.item("p-1.2.1"); n.Need.Delivered != 1 {
+		t.Errorf("Delivered = %d, want 1", n.Need.Delivered)
+	}
+	eventually(t, "site logged delivered", func() bool {
+		return strings.Contains(s.log.String(), "push p-1.2.1: delivered")
+	})
+	eventually(t, "waiter unregistered after exit", func() bool {
+		waiting, ok := SessionWaiting(context.Background(), s.main, "ag-s1")
+		return ok && !waiting
+	})
+}
+
+// TestSessionWaitWakesOnPRMerge: WaitSession wakes when an open review need raised by the session records a merge.
+func TestSessionWaitWakesOnPRMerge(t *testing.T) {
+	host, err := Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev := work.Item{
+		ID: "p-1.2.2", Type: work.Need, Parent: "p-1.2", Status: work.Open, Title: "Review PR #5",
+		Need: &work.NeedInfo{
+			Kind:     work.Review,
+			Review:   &work.ReviewInfo{PR: "https://github.com/o/r/pull/5"},
+			RaisedBy: &work.RaisedBy{Session: "ag-s2", Inbox: session.AntigravityInbox, Host: host},
+		},
+	}
+	w := newFakeWork(rev)
+	s := serve(t, w, "")
+	done := make(chan error, 1)
+	go func() { done <- WaitSession(context.Background(), s.main, "ag-s2") }()
+	stillWaiting(t, done, 200*time.Millisecond)
+
+	rev.Need.Review.Merged = "abc1234"
+	w.set(rev)
+	if err := returned(t, done); err != nil {
+		t.Fatalf("WaitSession on merge: %v", err)
 	}
 }

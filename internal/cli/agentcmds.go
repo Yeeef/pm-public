@@ -47,6 +47,7 @@ var agentCommands = map[string]agentCommand{
 	"decision need":    cmdDecisionNeed,
 	"action need":      cmdActionNeed,
 	"reply read":       cmdReplyRead,
+	"reply wait":       cmdReplyWait,
 }
 
 // writes is the commands that write records: each runs under the records store's lock, the only lock a command that

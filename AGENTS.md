@@ -16,7 +16,7 @@ it covers.
 | `cmd/pm`, `assets.go` | The entry point (the launcher runs first); the embedded files, the release notes among them |
 | `prime.md`, `prompts/`, `style.css` | What `pm prime` prints; the model prompts and hook texts; the site's one stylesheet |
 | `internal/cli` | Every command; `commands.go` holds the command tree |
-| `internal/hooks`, `internal/ask` | What the runtimes' hooks run (`pm prime`, `pm hook …`); one prompt through `claude -p` or `codex exec` |
+| `internal/hooks`, `internal/ask` | What the runtimes' hooks run (`pm prime`, `pm hook …`); one prompt through `claude -p`, `codex exec` or `agy -p` |
 | `internal/work`, `internal/item` | The work store on embedded Dolt, its host (only `pm service run` starts one), client, sync and merge; the item model, which links no Dolt (work aliases it) |
 | `internal/records`, `internal/store`, `internal/design` | Record parsing and checks; the records store; design pages' hold on the code they cover |
 | `internal/search` | `pm search`: the units, the tokenizer, the match and BM25, with no I/O |
@@ -102,10 +102,10 @@ ran against main as main was then, so two PRs that pass alone can break main tog
   never `--text "…"`.
 - The rules run as one hook per chunk under a size cap; `tests/test_hooks.py`'s docstring says how to re-cut them
   when a chunk outgrows it. Two PRs that each fit the cap can overflow it together.
-- **A hook change edits both `claudeHooks` and `codexHooks`** (`internal/install/pieces.go`);
-  `TestClaudeAndCodexRunTheSameHooks` fails on a difference `runtimeDifferences` gives no reason for.
+- **A hook change edits `claudeHooks`, `codexHooks` (`internal/install/pieces.go`) and `antigravityHooks` (`internal/install/antigravity.go`)**;
+  `TestClaudeAndCodexRunTheSameHooks` and `TestClaudeAndAntigravityRunTheSameHooks` fail on a difference their allowlists give no reason for.
 - Hooks fail open on their own errors, the owner-request judge's exit 1 included (`internal/hooks`' package doc).
-- **Read a session's transcript (Claude Code's JSONL, Codex's rollout) only when nothing else gives the fact**: first
+- **Read a session's transcript (Claude Code's JSONL, Codex's rollout, Antigravity's `transcript_full.jsonl`) only when nothing else gives the fact**: first
   look for a hook event that fires on it, a field of a hook's input, or a runtime command or API, and check in a live
   session that it fires. A transcript is an undocumented format read by polling; an event is neither. Say in the code
   why no event serves where a transcript is read.
@@ -119,8 +119,8 @@ it); leave a stale service to a typed `pm init` or `pm service restart`.
 
 ## The owner-request judge
 
-- The Stop hook's judge runs on the session's own runtime (`--runtime claude` or `codex`, through `internal/ask`,
-  whose doc says why its children run with no hooks). One prompt serves both: `prompts/owner_request_system.txt`.
+- The Stop hook's judge runs on the session's own runtime (`--runtime claude`, `codex` or `antigravity`, through `internal/ask`,
+  whose doc says why its children run with no hooks). One prompt serves all three: `prompts/owner_request_system.txt`.
 - **The rule is one rule in three texts**: the autopilot request rule (`prompts/request_rule_autopilot.txt`, which the
   SessionStart hook `pm prime --request-rule` gives a session in autopilot), the judge prompt, and the block reasons
   (`prompts/owner_request_reason.txt`, `owner_request_needless.txt`). A rule change edits all three in one commit and adds a labelled case to

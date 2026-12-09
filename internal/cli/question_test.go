@@ -84,6 +84,7 @@ func TestShowListsQuestionsAndThoseAskedOutsideAnyTask(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "me")
 	t.Setenv("CODEX_THREAD_ID", "")
 	t.Setenv("CODEX_SESSION_ID", "")
+	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "")
 	q := showNeed{sprint: "demo-pxy.1", task: "demo-pxy.1.1", id: "demo-pxy.1.1.1", title: "Session s1 asks: Ship it?",
 		kind: "question", session: "s1"}
 	d := showNeed{sprint: "demo-pxy.1", id: "demo-pxy.1.2", title: "Which?", kind: "decision"}

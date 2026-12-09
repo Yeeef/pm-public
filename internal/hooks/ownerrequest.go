@@ -36,13 +36,21 @@ const (
 )
 
 // askTool is how a block reason names the runtime's ask tool.
-var askTool = map[ask.Runtime]string{ask.Claude: "the AskUserQuestion tool",
-	ask.Codex: "your ask tool (request_user_input_async; request_user_input in Plan mode)"}
+var askTool = map[ask.Runtime]string{
+	ask.Claude:      "the AskUserQuestion tool",
+	ask.Codex:       "your ask tool (request_user_input_async; request_user_input in Plan mode)",
+	ask.Antigravity: "the ask_question tool",
+}
 
 // judgeTimeout is how long the judge may take on each runtime, inside its hook entry's timeout (Claude Code's 30 s,
-// Codex's 45 s). Measured by the live eval, 8 calls at a time: Claude's verdict median 2 s, max 12 s; Codex's median
-// 5.5 s, p90 14 s, max 20 s (codex exec starts slower, and its model reasons at medium effort).
-var judgeTimeout = map[ask.Runtime]time.Duration{ask.Claude: 15 * time.Second, ask.Codex: 40 * time.Second}
+// Codex's and Antigravity's 45 s). Measured by the live eval, 8 calls at a time: Claude's verdict median 2 s, max 12 s;
+// Codex's median 5.5 s, p90 14 s, max 20 s (codex exec starts slower, and its model reasons at medium effort);
+// Antigravity's agy -p on gemini-3.8-flash-low takes ~5 s.
+var judgeTimeout = map[ask.Runtime]time.Duration{
+	ask.Claude:      15 * time.Second,
+	ask.Codex:       40 * time.Second,
+	ask.Antigravity: 30 * time.Second,
+}
 
 var asks = map[string]bool{"decision": true, "review": true, "action": true, "clarification": true} // kinds that block unless one matches
 
@@ -81,32 +89,59 @@ func HookOwnerRequest(here string, runtime ask.Runtime, requests Requests, stdin
 		return 0, err
 	}
 	if reason != "" {
-		if err := writeJSON(stdout, blockFor(reason)); err != nil {
+		out := blockFor(reason)
+		if runtime == ask.Antigravity || isAntigravityEvent(event) {
+			out = continueFor(reason)
+		}
+		if err := writeJSON(stdout, out); err != nil {
 			return 0, err
 		}
 	}
 	return 0, nil
 }
 
-// decide is the block reason for this stop, or "" to let it through.
-func decide(event Event, here string, runtime ask.Runtime, requests Requests) (string, error) {
-	if truthy(event["stop_hook_active"]) {
-		return "", nil
+// stopReply extracts the stopping turn's session id, transcript path and assistant reply from event, or "" reply when
+// the stop should pass without judging (active continuation, non-NO_TOOL_CALL Antigravity termination, or blank reply).
+func stopReply(event Event, agEvent bool) (session, transcriptPath, reply string, err error) {
+	if isStopActive(event) {
+		return "", "", "", nil
 	}
-	session, ok := event["session_id"].(string)
-	if !ok || session == "" {
-		return "", hookErrorf("the hook input has no session_id")
+	if agEvent {
+		if tr, ok := event["terminationReason"].(string); ok && tr != "" && tr != "NO_TOOL_CALL" {
+			return "", "", "", nil // canceled, errored or capped: never force continuation
+		}
 	}
-	var reply string // Codex sends null for a turn that ended without a message, as missing is: nothing was asked
-	switch m := event["last_assistant_message"].(type) {
+	session = eventSessionID(event)
+	if session == "" {
+		return "", "", "", hookErrorf("the hook input has no session_id")
+	}
+	for _, k := range []string{"transcript_path", "transcriptPath"} {
+		if p, ok := event[k].(string); ok && p != "" {
+			transcriptPath = p
+			break
+		}
+	}
+	switch m := event["last_assistant_message"].(type) { // Codex sends null for a turn without a message
 	case nil:
+		if agEvent && transcriptPath != "" {
+			if reply, err = antigravityLastReply(transcriptPath); err != nil {
+				return "", "", "", hookErrorf("reading the Antigravity transcript failed: %s", words(err.Error()))
+			}
+		}
 	case string:
 		reply = m
 	default:
-		return "", hookErrorf("the hook input's last_assistant_message is a %s, not a string", jsonType(m))
+		return "", "", "", hookErrorf("the hook input's last_assistant_message is a %s, not a string", jsonType(m))
 	}
-	if config.PyStrip(reply) == "" {
-		return "", nil
+	return session, transcriptPath, reply, nil
+}
+
+// decide is the block reason for this stop, or "" to let it through.
+func decide(event Event, here string, runtime ask.Runtime, requests Requests) (string, error) {
+	agEvent := runtime == ask.Antigravity || isAntigravityEvent(event)
+	session, transcriptPath, reply, err := stopReply(event, agEvent)
+	if err != nil || config.PyStrip(reply) == "" {
+		return "", err
 	}
 	dir := here
 	if cwd, ok := event["cwd"].(string); ok && cwd != "" { // Python ran bd there; None is the process's directory
@@ -125,8 +160,8 @@ func decide(event Event, here string, runtime ask.Runtime, requests Requests) (s
 	if err != nil {
 		return "", hookErrorf("reading this session's open needs failed: %s", strings.Join(strings.Fields(err.Error()), " "))
 	}
-	if path, ok := event["transcript_path"].(string); ok && path != "" { // what the owner sees asked by the tool
-		for i, q := range ToolAsks(path) {
+	if transcriptPath != "" { // what the owner sees asked by the tool
+		for i, q := range ToolAsks(transcriptPath) {
 			open = append(open, Request{ID: fmt.Sprintf("ask-tool-%d", i+1), Title: q + " " + askedWithTool})
 		}
 	}

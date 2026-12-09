@@ -56,7 +56,7 @@ func fakeSelf(t *testing.T, script string) {
 func TestContextCutsAtALineToTheCapacity(t *testing.T) {
 	fakeSelf(t, `i=0; while [ $i -lt 100 ]; do echo "line $i of pm show"; i=$((i+1)); done`)
 	now := time.Date(2026, 10, 8, 4, 5, 0, 0, time.UTC)
-	text, err := Context(nil, "", 600, 5*time.Second, "5", func() time.Time { return now })
+	text, err := Context(nil, "", "", 600, 5*time.Second, "5", func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestFailuresNameOneLine(t *testing.T) {
 		t.Errorf("where: got %q, want %q", wh, want)
 	}
 	fakeSelf(t, `exit 4`)
-	show, err := Context(nil, "", Cap, 5*time.Second, "5", time.Now)
+	show, err := Context(nil, "", "", Cap, 5*time.Second, "5", time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}

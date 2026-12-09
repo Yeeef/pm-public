@@ -37,15 +37,18 @@ func Uses(main string, worktrees []string, under string) (map[string]Use, error)
 	}
 	err := recentLines(filepath.Join(claudeConfigDir(), "projects"), u.now, func(name string) bool {
 		return strings.HasSuffix(name, ".jsonl")
-	}, func(_ bool, line []byte) { u.claudeLine(line) })
+	}, func(_ bool, _ string, line []byte) { u.claudeLine(line) })
 	if err != nil {
 		return u.found, err
 	}
 	var c codexScan
 	err = recentLines(filepath.Join(CodexHome(), "sessions"), u.now, func(name string) bool {
 		return strings.HasPrefix(name, "rollout-") && strings.HasSuffix(name, ".jsonl")
-	}, func(first bool, line []byte) { c.line(u, first, line) })
-	return u.found, err
+	}, func(first bool, _ string, line []byte) { c.line(u, first, line) })
+	if err != nil {
+		return u.found, err
+	}
+	return u.found, u.antigravityUses()
 }
 
 // tree is a worktree Uses looks for: its path, and the path relative to the main checkout.
@@ -149,7 +152,7 @@ func (c *codexScan) line(u *uses, first bool, line []byte) {
 
 // recentLines calls line with each line of each file under dir that name picks and that changed within LiveWindow,
 // first for a file's first line. A dir that does not exist holds no file.
-func recentLines(dir string, now time.Time, name func(string) bool, line func(first bool, b []byte)) error {
+func recentLines(dir string, now time.Time, name func(string) bool, line func(first bool, path string, b []byte)) error {
 	return filepath.WalkDir(dir, func(p string, e os.DirEntry, err error) error {
 		if err != nil {
 			if p == dir && errors.Is(err, fs.ErrNotExist) {
@@ -178,7 +181,7 @@ func recentLines(dir string, now time.Time, name func(string) bool, line func(fi
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 0, 1<<20), 64<<20)
 		for first := true; sc.Scan(); first = false {
-			line(first, sc.Bytes())
+			line(first, p, sc.Bytes())
 		}
 		if err := errors.Join(sc.Err(), f.Close()); err != nil {
 			return fmt.Errorf("reading %s: %w", p, err)

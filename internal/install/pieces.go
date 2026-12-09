@@ -751,6 +751,7 @@ func Pieces(s Settings) []Piece {
 		hooksPiece(".codex/hooks.json", codexHooks()),
 		whole(".codex/rules/pm.rules", CodexRules),
 		codexModePiece(),
+		antigravityHooksPiece(),
 		{".gitignore", marked(gitignoreBeginRe), gitignoreApply, sectionPart(gitignoreSection),
 			sectionRemove(".gitignore", gitignoreSection, gitignoreBeginRe, ""), 0o644},
 	}

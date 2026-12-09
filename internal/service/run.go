@@ -169,8 +169,10 @@ type server struct {
 	access                accessKeys // the Access team's signing keys, fetched on first use
 	movedMu               gosync.Mutex
 	moved                 chan struct{} // closed when the next snapshot is stored: the waits look again (wait.go)
-	searcher              searcher      // pm search's index (search.go)
-	health                searchHealth  // its measures (searchhealth.go)
+	waitersMu             gosync.Mutex
+	waiters               map[string]int // sessions currently waiting on GET /session (wait.go)
+	searcher              searcher       // pm search's index (search.go)
+	health                searchHealth   // its measures (searchhealth.go)
 }
 
 func (s *server) logf(format string, a ...any) {
@@ -325,7 +327,7 @@ func newServer(d Deps) (*server, error) {
 	s := &server{d: d, texts: Texts{d.Main, d.Remote, d.MainBranch}, token: base64.RawURLEncoding.EncodeToString(tok),
 		replies: map[string]Reply{}, merges: map[string]bool{}, swept: map[string]sweepState{},
 		queue: make(chan job, 1024), sweepDue: make(chan struct{}, 1), wake: make(chan struct{}, 1), stopped: make(chan string, 1),
-		serveCheck: ServeCheck, mergePoll: MergePoll, moved: make(chan struct{})}
+		serveCheck: ServeCheck, mergePoll: MergePoll, moved: make(chan struct{}), waiters: map[string]int{}}
 	ctx, stop := context.WithCancel(context.Background())
 	s.stop, s.done = stop, ctx.Done()
 	return s, nil
@@ -985,7 +987,7 @@ func (s *server) sweep() {
 			}
 		}
 		if n.Status == work.Closed && !Unqueued(n) || n.Need == nil || n.Need.RaisedBy == nil ||
-			n.Need.RaisedBy.Inbox == "" {
+			n.Need.RaisedBy.Inbox == "" || session.IsAntigravityInbox(n.Need.RaisedBy.Inbox) {
 			continue
 		}
 		if !ReplyWaiting(n) && MergeWaiting(n) == "" && !Unqueued(n) {
