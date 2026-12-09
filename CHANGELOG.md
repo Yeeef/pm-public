@@ -29,6 +29,33 @@ pin for a step beyond installing it and `pm upgrade` (or removes something), and
 `release/changelog.py check` checks these rules, on this file and each entry file; the release workflow publishes
 each release's section as its notes.
 
+## [0.16.7] - 2026-12-09
+
+pm now supports Google Antigravity (`agy` CLI, Antigravity 2.0, and Antigravity IDE) alongside Claude Code and Codex.
+
+### Upgrade guide
+
+1. On each machine, install the release:
+   `curl -fsSL https://github.com/Yeeef/pm-public/releases/download/pm-v0.16.7/install.sh | sh`.
+2. In the repo, run `pm upgrade --to 0.16.7`, then commit what it changes and merge it, as an ordinary PR.
+
+### Added
+
+- Antigravity session identity, liveness, and worktree tracking: pm resolves `ANTIGRAVITY_CONVERSATION_ID` (and a
+  subagent's `rootConversationId` from `ANTIGRAVITY_SOURCE_METADATA`), disambiguates nested runtimes by process
+  ancestry, and reads `<appDataDir>/brain/<id>/.system_generated/logs/transcript*.jsonl` for `pm show` and `pm clean`.
+- `pm init`, `pm doctor`, `pm upgrade`, and `pm uninstall` manage pm's `"pm"` hook entry in `.agents/hooks.json`,
+  preserving any user hooks there.
+- `pm prime --hook-json`, `pm hook stop`, and `pm hook owner-request --runtime antigravity` speak Antigravity's
+  camelCase hook payloads (`injectSteps` on `SessionStart`, `{"decision": "continue", "reason": ...}` on `Stop`,
+  `continuationActive || executionNum > 0` loop guard) and parse Antigravity transcripts for touched records,
+  `ask_question` calls, and the stopping turn's final reply.
+- `agy -p` (`gemini-3.8-flash-low`) as a judge runtime (`--runtime antigravity`) and day-summary runtime
+  (`summary_runtime = "antigravity"`).
+- `pm reply wait` backed by the pm service's zero-poll `wait.sock` (`GET /session?id=`), plus a `Stop`-hook waiter
+  guard for interactive Antigravity sessions so owner site replies and PR merges wake an idle Antigravity session
+  automatically via native background-task reactive wakeup.
+
 ## [0.16.6] - 2026-11-14
 
 pm now downloads its releases from the public repo Yeeef/pm-public, since Yeeef/pm, where pm is developed, is private.
@@ -1558,6 +1585,7 @@ work store instead of Beads, and installs and downloads releases with no token.
   with a token from `$GH_TOKEN` or `gh auth token`; `$PM_RELEASE_URL` names a mirror.
 - `pm prime`'s rules name the work store and pm's commands instead of `bd`; `bd remember` is gone.
 
+[0.16.7]: https://github.com/Yeeef/pm/compare/pm-v0.16.6...pm-v0.16.7
 [0.16.6]: https://github.com/Yeeef/pm/compare/pm-v0.16.5...pm-v0.16.6
 [0.16.5]: https://github.com/Yeeef/pm/compare/pm-v0.16.4...pm-v0.16.5
 [0.16.4]: https://github.com/Yeeef/pm/compare/pm-v0.16.3...pm-v0.16.4
