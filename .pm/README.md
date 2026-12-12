@@ -4,7 +4,7 @@ This repo uses pm: the work store holds the work, Markdown records hold the cont
 them as a site.
 
 - Install the pinned version (`version` in `config.toml`):
-  `curl -fsSL https://github.com/Yeeef/pm/releases/download/pm-v<version>/install.sh | sh`, then run `pm init`
+  `curl -fsSL https://github.com/Yeeef/pm-public/releases/download/pm-v<version>/install.sh | sh`, then run `pm init`
   in each clone.
 - The work store is a Dolt database each clone keeps at `.pm/store/work`; pm syncs it through the remote's
   `refs/pm/work`.

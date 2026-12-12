@@ -1,0 +1,43 @@
+{
+  "pm": {
+    "SessionStart": [
+      {
+        "command": "pm prime --rules 1 --hook-json",
+        "type": "command",
+        "timeout": 30
+      },
+      {
+        "command": "pm prime --rules 2 --hook-json",
+        "type": "command",
+        "timeout": 30
+      },
+      {
+        "command": "pm prime --rules 3 --hook-json",
+        "type": "command",
+        "timeout": 30
+      },
+      {
+        "command": "pm prime --state --hook-json",
+        "type": "command",
+        "timeout": 30
+      },
+      {
+        "command": "pm prime --request-rule --hook-json",
+        "type": "command",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "command": "pm hook owner-request --runtime antigravity || exit 1",
+        "type": "command",
+        "timeout": 45
+      },
+      {
+        "command": "pm hook stop || exit 1",
+        "type": "command",
+        "timeout": 10
+      }
+    ]
+  }
+}
